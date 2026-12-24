@@ -10,10 +10,10 @@ import (
 	"io"
 	"testing"
 
-	"golang.org/x/text/internal"
-	"golang.org/x/text/internal/format"
-	"golang.org/x/text/language"
-	"golang.org/x/text/message/catalog"
+	"github.com/metacubex/x-text/internal"
+	"github.com/metacubex/x-text/internal/format"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message/catalog"
 )
 
 type formatFunc func(s fmt.State, v rune)

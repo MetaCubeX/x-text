@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/internal/identifier"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/internal/identifier"
+	"github.com/metacubex/x-text/transform"
 )
 
 // Encoder or Decoder

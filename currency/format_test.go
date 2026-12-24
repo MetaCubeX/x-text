@@ -7,8 +7,8 @@ package currency
 import (
 	"testing"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message"
 )
 
 var (

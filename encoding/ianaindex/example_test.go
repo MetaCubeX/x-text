@@ -7,8 +7,8 @@ package ianaindex_test
 import (
 	"fmt"
 
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/ianaindex"
+	"github.com/metacubex/x-text/encoding/charmap"
+	"github.com/metacubex/x-text/encoding/ianaindex"
 )
 
 func ExampleIndex() {

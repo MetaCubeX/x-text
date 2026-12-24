@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"sort"
 
-	"golang.org/x/text/internal/format"
-	"golang.org/x/text/internal/language/compact"
-	"golang.org/x/text/internal/number"
+	"github.com/metacubex/x-text/internal/format"
+	"github.com/metacubex/x-text/internal/language/compact"
+	"github.com/metacubex/x-text/internal/number"
 
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 // Amount is an amount-currency unit pair.

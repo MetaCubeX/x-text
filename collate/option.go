@@ -7,9 +7,9 @@ package collate
 import (
 	"sort"
 
-	"golang.org/x/text/internal/colltab"
-	"golang.org/x/text/language"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/internal/colltab"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 // newCollator creates a new collator with default options configured.

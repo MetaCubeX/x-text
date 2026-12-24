@@ -8,7 +8,7 @@ import (
 	"flag"
 	"testing"
 
-	"golang.org/x/text/internal/gen"
+	"github.com/metacubex/x-text/internal/gen"
 )
 
 var long = flag.Bool("long", false,

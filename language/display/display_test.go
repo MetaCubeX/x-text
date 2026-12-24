@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message"
 )
 
 // TODO: test that tables are properly dropped by the linker for various use

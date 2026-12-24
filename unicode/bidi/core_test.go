@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/internal/testtext"
-	"golang.org/x/text/internal/ucd"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/internal/testtext"
+	"github.com/metacubex/x-text/internal/ucd"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 var testLevels = flag.Bool("levels", false, "enable testing of levels")

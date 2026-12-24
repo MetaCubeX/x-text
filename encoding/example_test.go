@@ -10,10 +10,10 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/unicode"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/charmap"
+	"github.com/metacubex/x-text/encoding/unicode"
+	"github.com/metacubex/x-text/transform"
 )
 
 func Example_decodeWindows1252() {

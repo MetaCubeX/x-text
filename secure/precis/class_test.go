@@ -7,7 +7,7 @@ package precis
 import (
 	"testing"
 
-	"golang.org/x/text/runes"
+	"github.com/metacubex/x-text/runes"
 )
 
 // Compile-time regression test to ensure that Class is a Set

@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"golang.org/x/text/internal/language"
+	"github.com/metacubex/x-text/internal/language"
 )
 
 // Compact indices:

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/internal/catmsg"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal/catmsg"
+	"github.com/metacubex/x-text/language"
 )
 
 type entry struct {

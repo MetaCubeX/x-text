@@ -9,10 +9,10 @@ import (
 	"testing"
 	"unicode"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
-	"golang.org/x/text/unicode/rangetable"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/transform"
+	"github.com/metacubex/x-text/unicode/norm"
+	"github.com/metacubex/x-text/unicode/rangetable"
 )
 
 // The following definitions are taken directly from Chapter 3 of The Unicode

@@ -4,7 +4,7 @@
 
 package collate
 
-import "golang.org/x/text/internal/colltab"
+import "github.com/metacubex/x-text/internal/colltab"
 
 const blockSize = 64
 

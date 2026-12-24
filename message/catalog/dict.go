@@ -7,9 +7,9 @@ package catalog
 import (
 	"sync"
 
-	"golang.org/x/text/internal"
-	"golang.org/x/text/internal/catmsg"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal"
+	"github.com/metacubex/x-text/internal/catmsg"
+	"github.com/metacubex/x-text/language"
 )
 
 // A Message holds a collection of translations for the same phrase that may

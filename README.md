@@ -1,6 +1,6 @@
 # Go Text
 
-[![Go Reference](https://pkg.go.dev/badge/golang.org/x/text.svg)](https://pkg.go.dev/golang.org/x/text)
+[![Go Reference](https://pkg.go.dev/badge/github.com/metacubex/x-text.svg)](https://pkg.go.dev/github.com/metacubex/x-text)
 
 This repository holds supplementary Go packages for text processing,
 many involving Unicode.
@@ -16,12 +16,12 @@ moment this is supported for Go compilers from version 1.7.
 
 To submit changes to this repository, see http://go.dev/doc/contribute.
 
-The git repository is https://go.googlesource.com/text.
+The git repository is https://github.com/metacubex/x-text.
 
 To generate the tables in this repository (except for the encoding tables),
 run go generate from this directory. By default tables are generated for the
 Unicode version in core and the CLDR version defined in
-golang.org/x/text/unicode/cldr.
+github.com/metacubex/x-text/unicode/cldr.
 
 Running go generate will as a side effect create a DATA subdirectory in this
 directory, which holds all files that are used as a source for generating the
@@ -45,7 +45,7 @@ TODO:
 To generate the tables in this repository (except for the encoding
 tables), run `go generate` from this directory. By default tables are
 generated for the Unicode version in core and the CLDR version defined in
-golang.org/x/text/unicode/cldr.
+github.com/metacubex/x-text/unicode/cldr.
 
 Running go generate will as a side effect create a DATA subdirectory in this
 directory which holds all files that are used as a source for generating the

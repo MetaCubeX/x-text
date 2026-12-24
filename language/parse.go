@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/internal/language"
+	"github.com/metacubex/x-text/internal/language"
 )
 
 // ValueError is returned by any of the parsing functions when the

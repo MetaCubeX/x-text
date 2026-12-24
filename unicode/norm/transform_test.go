@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"testing"
 
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/transform"
 )
 
 func TestTransform(t *testing.T) {

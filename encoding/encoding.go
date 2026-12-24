@@ -6,9 +6,9 @@
 // JIS and Windows 1252, that can convert to and from UTF-8.
 //
 // Encoding implementations are provided in other packages, such as
-// golang.org/x/text/encoding/charmap and
-// golang.org/x/text/encoding/japanese.
-package encoding // import "golang.org/x/text/encoding"
+// github.com/metacubex/x-text/encoding/charmap and
+// github.com/metacubex/x-text/encoding/japanese.
+package encoding // import "github.com/metacubex/x-text/encoding"
 
 import (
 	"errors"
@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding/internal/identifier"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/encoding/internal/identifier"
+	"github.com/metacubex/x-text/transform"
 )
 
 // TODO:

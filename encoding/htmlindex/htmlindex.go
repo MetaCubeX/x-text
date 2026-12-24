@@ -26,9 +26,9 @@ import (
 	"strings"
 	"sync"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/internal/identifier"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/internal/identifier"
+	"github.com/metacubex/x-text/language"
 )
 
 var (

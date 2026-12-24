@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/internal/colltab"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal/colltab"
+	"github.com/metacubex/x-text/language"
 )
 
 var (

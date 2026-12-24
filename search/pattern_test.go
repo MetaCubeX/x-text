@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 func TestCompile(t *testing.T) {

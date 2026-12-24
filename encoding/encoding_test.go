@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/charmap"
+	"github.com/metacubex/x-text/transform"
 )
 
 func TestEncodeInvalidUTF8(t *testing.T) {

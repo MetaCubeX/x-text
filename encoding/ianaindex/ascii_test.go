@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode"
 
-	"golang.org/x/text/encoding"
+	"github.com/metacubex/x-text/encoding"
 )
 
 func TestASCIIDecoder(t *testing.T) {

@@ -7,9 +7,9 @@ package collate
 import (
 	"testing"
 
-	"golang.org/x/text/collate/build"
-	"golang.org/x/text/internal/colltab"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/collate/build"
+	"github.com/metacubex/x-text/internal/colltab"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 type ColElems []Weights

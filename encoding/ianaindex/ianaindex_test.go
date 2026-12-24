@@ -7,14 +7,14 @@ package ianaindex
 import (
 	"testing"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/internal/identifier"
-	"golang.org/x/text/encoding/japanese"
-	"golang.org/x/text/encoding/korean"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/encoding/traditionalchinese"
-	"golang.org/x/text/encoding/unicode"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/charmap"
+	"github.com/metacubex/x-text/encoding/internal/identifier"
+	"github.com/metacubex/x-text/encoding/japanese"
+	"github.com/metacubex/x-text/encoding/korean"
+	"github.com/metacubex/x-text/encoding/simplifiedchinese"
+	"github.com/metacubex/x-text/encoding/traditionalchinese"
+	"github.com/metacubex/x-text/encoding/unicode"
 )
 
 var All = [][]encoding.Encoding{

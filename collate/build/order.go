@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/internal/colltab"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/internal/colltab"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 type logicalAnchor int

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/internal/ucd"
-	"golang.org/x/text/language"
-	"golang.org/x/text/unicode/rangetable"
+	"github.com/metacubex/x-text/collate"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/internal/ucd"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/unicode/rangetable"
 )
 
 var versionList = flag.String("versions", "",

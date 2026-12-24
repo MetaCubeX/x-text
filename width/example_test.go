@@ -7,7 +7,7 @@ package width_test
 import (
 	"fmt"
 
-	"golang.org/x/text/width"
+	"github.com/metacubex/x-text/width"
 )
 
 func ExampleTransformer_fold() {

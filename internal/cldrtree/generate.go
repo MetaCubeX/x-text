@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/internal/gen"
+	"github.com/metacubex/x-text/internal/gen"
 )
 
 func generate(b *Builder, t *Tree, w *gen.CodeWriter) error {
-	fmt.Fprintln(w, `import "golang.org/x/text/internal/cldrtree"`)
+	fmt.Fprintln(w, `import "github.com/metacubex/x-text/internal/cldrtree"`)
 	fmt.Fprintln(w)
 
 	fmt.Fprintf(w, "var tree = &cldrtree.Tree{Locales: locales, Indices: indices, Buckets: buckets}\n\n")

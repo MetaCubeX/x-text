@@ -12,10 +12,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"golang.org/x/text/internal/testtext"
-	"golang.org/x/text/language"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/internal/testtext"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/transform"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 type testCase struct {

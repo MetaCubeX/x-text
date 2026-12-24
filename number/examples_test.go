@@ -5,9 +5,9 @@
 package number_test
 
 import (
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
-	"golang.org/x/text/number"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message"
+	"github.com/metacubex/x-text/number"
 )
 
 func ExampleMaxIntegerDigits() {

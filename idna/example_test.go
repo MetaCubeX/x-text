@@ -7,7 +7,7 @@ package idna_test
 import (
 	"fmt"
 
-	"golang.org/x/text/idna"
+	"github.com/metacubex/x-text/idna"
 )
 
 func ExampleProfile() {

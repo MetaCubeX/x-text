@@ -137,7 +137,7 @@
 //	You are 5 minutes late.
 //
 // This package is UNDER CONSTRUCTION and its API may change.
-package catalog // import "golang.org/x/text/message/catalog"
+package catalog // import "github.com/metacubex/x-text/message/catalog"
 
 // TODO:
 // Some way to freeze a catalog.
@@ -152,10 +152,10 @@ import (
 	"errors"
 	"fmt"
 
-	"golang.org/x/text/internal"
+	"github.com/metacubex/x-text/internal"
 
-	"golang.org/x/text/internal/catmsg"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal/catmsg"
+	"github.com/metacubex/x-text/language"
 )
 
 // A Catalog allows lookup of translated messages.

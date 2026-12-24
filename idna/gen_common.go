@@ -12,7 +12,7 @@ package main
 import (
 	"log"
 
-	"golang.org/x/text/internal/ucd"
+	"github.com/metacubex/x-text/internal/ucd"
 )
 
 func catFromEntry(p *ucd.Parser) (cat category) {

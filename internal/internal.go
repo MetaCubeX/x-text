@@ -4,12 +4,12 @@
 
 // Package internal contains non-exported functionality that are used by
 // packages in the text repository.
-package internal // import "golang.org/x/text/internal"
+package internal // import "github.com/metacubex/x-text/internal"
 
 import (
 	"sort"
 
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 // SortTags sorts tags in place.

@@ -21,9 +21,9 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/internal/triegen"
-	"golang.org/x/text/internal/ucd"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/internal/triegen"
+	"github.com/metacubex/x-text/internal/ucd"
 )
 
 func main() {

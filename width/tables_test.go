@@ -7,7 +7,7 @@ package width
 import (
 	"testing"
 
-	"golang.org/x/text/internal/testtext"
+	"github.com/metacubex/x-text/internal/testtext"
 )
 
 const (

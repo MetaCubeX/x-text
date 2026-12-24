@@ -5,8 +5,8 @@
 package main
 
 import (
-	"golang.org/x/text/language"
-	"golang.org/x/text/message"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message"
 )
 
 // Ensures that we can catch any regressions with nil dereferences

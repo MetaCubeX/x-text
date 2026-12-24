@@ -19,9 +19,9 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/internal/ucd"
-	"golang.org/x/text/unicode/rangetable"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/internal/ucd"
+	"github.com/metacubex/x-text/unicode/rangetable"
 )
 
 func main() {

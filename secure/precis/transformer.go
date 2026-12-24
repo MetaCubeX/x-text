@@ -4,7 +4,7 @@
 
 package precis
 
-import "golang.org/x/text/transform"
+import "github.com/metacubex/x-text/transform"
 
 // Transformer implements the transform.Transformer interface.
 type Transformer struct {

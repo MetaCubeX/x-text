@@ -7,9 +7,9 @@ package precis
 import (
 	"unicode"
 
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/runes"
+	"github.com/metacubex/x-text/transform"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 var (

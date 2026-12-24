@@ -1,4 +1,4 @@
-module golang.org/x/text
+module github.com/metacubex/x-text
 
 go 1.20
 

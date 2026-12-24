@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/internal/testtext"
-	"golang.org/x/text/runes"
-	"golang.org/x/text/secure/bidirule"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/internal/testtext"
+	"github.com/metacubex/x-text/runes"
+	"github.com/metacubex/x-text/secure/bidirule"
+	"github.com/metacubex/x-text/transform"
 )
 
 type testCase struct {

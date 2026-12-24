@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"golang.org/x/text/currency"
+	"github.com/metacubex/x-text/currency"
 )
 
 func ExampleQuery() {

@@ -22,9 +22,9 @@ import (
 	"text/template"
 	"unicode"
 
-	"golang.org/x/text/internal"
-	"golang.org/x/text/language"
-	"golang.org/x/text/runes"
+	"github.com/metacubex/x-text/internal"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/runes"
 	"golang.org/x/tools/go/loader"
 )
 

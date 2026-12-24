@@ -7,8 +7,8 @@ package number
 import (
 	"fmt"
 
-	"golang.org/x/text/internal/number"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal/number"
+	"github.com/metacubex/x-text/language"
 )
 
 // An Option configures a Formatter.

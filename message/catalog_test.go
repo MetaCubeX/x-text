@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/message/catalog"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/message/catalog"
 )
 
 func TestMatchLanguage(t *testing.T) {

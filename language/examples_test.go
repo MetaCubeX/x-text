@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 func ExampleCanonType() {

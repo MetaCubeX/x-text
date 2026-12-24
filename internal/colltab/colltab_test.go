@@ -3,7 +3,7 @@ package colltab
 import (
 	"testing"
 
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 func TestMatchLang(t *testing.T) {

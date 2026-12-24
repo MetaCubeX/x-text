@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/internal/testtext"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/internal/testtext"
 )
 
 var once sync.Once

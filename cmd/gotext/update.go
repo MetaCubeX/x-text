@@ -5,7 +5,7 @@
 package main
 
 import (
-	"golang.org/x/text/message/pipeline"
+	"github.com/metacubex/x-text/message/pipeline"
 )
 
 // TODO:

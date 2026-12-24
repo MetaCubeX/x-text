@@ -10,11 +10,11 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding"
-	"golang.org/x/text/encoding/internal"
-	"golang.org/x/text/encoding/internal/enctest"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/encoding"
+	"github.com/metacubex/x-text/encoding/internal"
+	"github.com/metacubex/x-text/encoding/internal/enctest"
+	"github.com/metacubex/x-text/transform"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 func dec(e encoding.Encoding) (dir string, t transform.Transformer, err error) {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 func TestICUConformance(t *testing.T) {

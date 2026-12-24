@@ -13,7 +13,7 @@ package number
 //
 
 import (
-	"golang.org/x/text/internal/number"
+	"github.com/metacubex/x-text/internal/number"
 )
 
 const (

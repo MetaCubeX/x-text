@@ -9,9 +9,9 @@ import (
 	"testing"
 	"unicode"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
-	"golang.org/x/text/transform"
+	"github.com/metacubex/x-text/cases"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/transform"
 )
 
 var (

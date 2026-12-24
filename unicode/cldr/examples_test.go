@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"golang.org/x/text/internal/gen"
-	"golang.org/x/text/unicode/cldr"
+	"github.com/metacubex/x-text/internal/gen"
+	"github.com/metacubex/x-text/unicode/cldr"
 )
 
 func ExampleDecoder() {

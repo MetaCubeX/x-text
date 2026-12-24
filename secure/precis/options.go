@@ -5,11 +5,11 @@
 package precis
 
 import (
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"github.com/metacubex/x-text/cases"
+	"github.com/metacubex/x-text/language"
+	"github.com/metacubex/x-text/runes"
+	"github.com/metacubex/x-text/transform"
+	"github.com/metacubex/x-text/unicode/norm"
 )
 
 // An Option is used to define the behavior and rules of a Profile.

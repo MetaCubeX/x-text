@@ -5,8 +5,8 @@
 package cldrtree
 
 import (
-	"golang.org/x/text/internal/language/compact"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/internal/language/compact"
+	"github.com/metacubex/x-text/language"
 )
 
 const (

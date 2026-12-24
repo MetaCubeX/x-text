@@ -12,7 +12,7 @@ package internal
 // the cldr package.
 
 import (
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/language"
 )
 
 // TODO: consider if (some of the) matching algorithm needs to be public after

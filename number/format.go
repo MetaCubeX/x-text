@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"strings"
 
-	"golang.org/x/text/feature/plural"
-	"golang.org/x/text/internal/format"
-	"golang.org/x/text/internal/number"
-	"golang.org/x/text/language"
+	"github.com/metacubex/x-text/feature/plural"
+	"github.com/metacubex/x-text/internal/format"
+	"github.com/metacubex/x-text/internal/number"
+	"github.com/metacubex/x-text/language"
 )
 
 // A FormatFunc formats a number.

@@ -7,7 +7,7 @@ package runenames_test
 import (
 	"fmt"
 
-	"golang.org/x/text/unicode/runenames"
+	"github.com/metacubex/x-text/unicode/runenames"
 )
 
 func Example() {
