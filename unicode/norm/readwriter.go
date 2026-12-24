@@ -64,8 +64,11 @@ func (w *normWriter) Close() error {
 // internal buffer to maintain state across Write calls.
 // Calling its Close method writes any buffered data to w.
 func (f Form) Writer(w io.Writer) io.WriteCloser {
+	return f.infoForForm().Writer(w)
+}
+func (ft *formInfo) Writer(w io.Writer) io.WriteCloser {
 	wr := &normWriter{rb: reorderBuffer{}, w: w}
-	wr.rb.init(f, nil)
+	wr.rb.f = *ft
 	return wr
 }
 
@@ -117,9 +120,12 @@ func (r *normReader) Read(p []byte) (int, error) {
 // Reader returns a new reader that implements Read
 // by reading data from r and returning f(data).
 func (f Form) Reader(r io.Reader) io.Reader {
+	return f.infoForForm().Reader(r)
+}
+func (ft *formInfo) Reader(r io.Reader) io.Reader {
 	const chunk = 4000
 	buf := make([]byte, chunk)
 	rr := &normReader{rb: reorderBuffer{}, r: r, inbuf: buf}
-	rr.rb.init(f, buf)
+	rr.rb.f = *ft
 	return rr
 }

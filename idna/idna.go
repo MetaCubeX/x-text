@@ -583,9 +583,7 @@ func validateAndMap(p *Profile, s string) (vm string, bidi bool, err error) {
 		}
 	} else {
 		b = append(b, s[k:]...)
-		if norm.NFC.QuickSpan(b) != len(b) {
-			b = norm.NFC.Bytes(b)
-		}
+		b = norm.NFC.Bytes(b)
 		// TODO: the punycode converters require strings as input.
 		s = string(b)
 	}
@@ -866,8 +864,14 @@ func ascii(s string) bool {
 func (c info) appendMapping(b []byte, s string) []byte {
 	index := int(c >> indexShift)
 	if c&xorBit == 0 {
-		p := index
-		return append(b, mappings[mappingIndex[p]:mappingIndex[p+1]]...)
+		// Each group stores eight end offsets relative to its base.
+		start := mappingBase[index>>3]
+		pos := int(mappingPattern[index>>3])*8 + (index & 7)
+		end := start + uint16(mappingDelta[pos])
+		if index&7 != 0 {
+			start += uint16(mappingDelta[pos-1])
+		}
+		return append(b, mappings[start:end]...)
 	}
 	b = append(b, s...)
 	if c&inlineXOR == inlineXOR {

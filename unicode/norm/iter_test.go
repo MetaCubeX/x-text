@@ -109,3 +109,63 @@ func segmentTest(t *testing.T, name string, f Form, tests []SegmentTest) {
 		}
 	}
 }
+
+func TestIterDecomposedPrefix(t *testing.T) {
+	const s = "\uff9e\uff9e\u0f73\U0001611e"
+	var it Iter
+	it.InitString(NFD, s)
+	var got []byte
+	for !it.Done() {
+		got = append(got, it.Next()...)
+	}
+	if want := NFD.String(s); string(got) != want {
+		t.Fatalf("got %x want %x", got, want)
+	}
+}
+
+func TestDecompositionCapacity(t *testing.T) {
+	// Appending must not overwrite the next table entry or segment.
+	check := func(b []byte, want string) {
+		t.Helper()
+		if string(b) != want || cap(b) != len(b) {
+			t.Errorf("got %q (cap %d), want %q (cap %d)", b, cap(b), want, len(want))
+		}
+	}
+	check(NFKD.PropertiesString("\u00a0").Decomposition(), " ")
+	var it Iter
+	it.InitString(NFKD, "\ufb03")
+	check(it.Next(), "f")
+	check(it.Next(), "f")
+	check(it.Next(), "i")
+}
+
+func TestIterRestartDuringDecomposition(t *testing.T) {
+	var it Iter
+	start := func() {
+		it.InitString(NFKC, "\ufb03")
+		if got := string(it.Next()); got != "f" {
+			t.Fatalf("first segment = %q, want f", got)
+		}
+	}
+	start()
+	it.InitString(NFKC, "e\u0301")
+	if got := string(it.Next()); got != "\u00e9" {
+		t.Errorf("InitString: got %q, want é", got)
+	}
+	start()
+	it.Init(NFKC, []byte("e\u0301"))
+	if got := string(it.Next()); got != "\u00e9" {
+		t.Errorf("Init: got %q, want é", got)
+	}
+	start()
+	if _, err := it.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(it.Next()); got != "f" {
+		t.Errorf("Seek: got %q, want f", got)
+	}
+	it.InitString(NFKC, "")
+	if !it.Done() || it.Pos() != 0 {
+		t.Errorf("empty input: done=%t pos=%d", it.Done(), it.Pos())
+	}
+}

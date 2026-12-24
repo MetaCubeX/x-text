@@ -62,10 +62,7 @@ func (in *input) appendSlice(buf []byte, b, e int) []byte {
 	if in.bytes != nil {
 		return append(buf, in.bytes[b:e]...)
 	}
-	for i := b; i < e; i++ {
-		buf = append(buf, in.str[i])
-	}
-	return buf
+	return append(buf, in.str[b:e]...)
 }
 
 func (in *input) copySlice(buf []byte, b, e int) int {
@@ -73,20 +70,6 @@ func (in *input) copySlice(buf []byte, b, e int) int {
 		return copy(buf, in.str[b:e])
 	}
 	return copy(buf, in.bytes[b:e])
-}
-
-func (in *input) charinfoNFC(p int) (uint16, int) {
-	if in.bytes == nil {
-		return nfcData.lookupString(in.str[p:])
-	}
-	return nfcData.lookup(in.bytes[p:])
-}
-
-func (in *input) charinfoNFKC(p int) (uint16, int) {
-	if in.bytes == nil {
-		return nfkcData.lookupString(in.str[p:])
-	}
-	return nfkcData.lookup(in.bytes[p:])
 }
 
 func (in *input) hangul(p int) (r rune) {

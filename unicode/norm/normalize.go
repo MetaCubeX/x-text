@@ -3,7 +3,7 @@
 // license that can be found in the LICENSE file.
 
 // Note: the file data_test.go that is generated should not be checked in.
-//go:generate go run maketables.go triegen.go
+//go:generate go run maketables.go
 //go:generate go test -tags test
 
 // Package norm contains types and functions for normalizing Unicode strings.
@@ -43,104 +43,97 @@ const (
 
 // Bytes returns f(b). May return b if f(b) = b.
 func (f Form) Bytes(b []byte) []byte {
-	src := inputBytes(b)
-	ft := formTable[f]
-	n, ok := ft.quickSpan(src, 0, len(b), true)
-	if ok {
+	return f.infoForForm().bytes(b)
+}
+func (ft *formInfo) bytes(b []byte) []byte {
+	out, _ := ft.normalize(inputBytes(b), len(b), false)
+	if out == nil {
 		return b
 	}
-	out := make([]byte, n, len(b))
-	copy(out, b[0:n])
-	rb := reorderBuffer{f: *ft, src: src, nsrc: len(b), out: out, flushF: appendFlush}
-	return doAppendInner(&rb, n)
+	return out
 }
 
 // String returns f(s).
 func (f Form) String(s string) string {
-	src := inputString(s)
-	ft := formTable[f]
-	n, ok := ft.quickSpan(src, 0, len(s), true)
-	if ok {
+	return f.infoForForm().string(s)
+}
+func (ft *formInfo) string(s string) string {
+	out, _ := ft.normalize(inputString(s), len(s), false)
+	if out == nil {
 		return s
 	}
-	out := make([]byte, n, len(s))
-	copy(out, s[0:n])
-	rb := reorderBuffer{f: *ft, src: src, nsrc: len(s), out: out, flushF: appendFlush}
-	return string(doAppendInner(&rb, n))
+	return string(out)
 }
 
-// IsNormal returns true if b == f(b).
+// IsNormal reports whether b == f(b).
 func (f Form) IsNormal(b []byte) bool {
-	src := inputBytes(b)
-	ft := formTable[f]
-	bp, ok := ft.quickSpan(src, 0, len(b), true)
-	if ok {
-		return true
-	}
-	rb := reorderBuffer{f: *ft, src: src, nsrc: len(b)}
-	rb.setFlusher(nil, cmpNormalBytes)
-	for bp < len(b) {
-		rb.out = b[bp:]
-		if bp = decomposeSegment(&rb, bp, true); bp < 0 {
-			return false
-		}
-		bp, _ = rb.f.quickSpan(rb.src, bp, len(b), true)
-	}
-	return true
+	return f.infoForForm().checkBytes(b)
 }
 
-func cmpNormalBytes(rb *reorderBuffer) bool {
-	b := rb.out
-	for i := 0; i < rb.nrune; i++ {
-		info := rb.rune[i]
-		if int(info.size) > len(b) {
-			return false
-		}
-		p := info.pos
-		pe := p + info.size
-		for ; p < pe; p++ {
-			if b[0] != rb.byte[p] {
-				return false
-			}
-			b = b[1:]
-		}
-	}
-	return true
-}
-
-// IsNormalString returns true if s == f(s).
+// IsNormalString reports whether s == f(s).
 func (f Form) IsNormalString(s string) bool {
-	src := inputString(s)
-	ft := formTable[f]
-	bp, ok := ft.quickSpan(src, 0, len(s), true)
-	if ok {
-		return true
-	}
-	rb := reorderBuffer{f: *ft, src: src, nsrc: len(s)}
-	rb.setFlusher(nil, func(rb *reorderBuffer) bool {
-		for i := 0; i < rb.nrune; i++ {
-			info := rb.rune[i]
-			if bp+int(info.size) > len(s) {
-				return false
+	return f.infoForForm().checkString(s)
+}
+func (ft *formInfo) checkString(s string) bool { return ft.check(inputString(s), len(s)) }
+func (ft *formInfo) checkBytes(b []byte) bool  { return ft.check(inputBytes(b), len(b)) }
+func (ft *formInfo) check(src input, n int) bool {
+	_, ok := ft.normalize(src, n, true)
+	return ok
+}
+
+// normalize uses the same segment for byte and string inputs.
+// A nil slice denotes unchanged input. Checking keeps only one segment.
+func (ft *formInfo) normalize(src input, n int, check bool) ([]byte, bool) {
+	var seg smallSegment
+	var tmp [MaxTransformChunkSize]byte
+	var out []byte
+	for pos := 0; pos < n; {
+		end, ok := ft.quickSpan(src, pos, n, true)
+		if out != nil {
+			out = src.appendSlice(out, pos, end)
+		}
+		if ok {
+			break
+		}
+		start := end
+		var ss streamSafe
+		for end < n {
+			r, sz := src.nextRune(end)
+			p := ft.lookup(r, sz)
+			if p.isInvalid() {
+				break
 			}
-			p := info.pos
-			pe := p + info.size
-			for ; p < pe; p++ {
-				if s[bp] != rb.byte[p] {
-					return false
+			state := ss.next(p)
+			if state == ssOverflow {
+				seg.push(0x034f, 0)
+				break
+			}
+			if state == ssStarter && end != start {
+				break
+			}
+			seg.add(r, p, ft)
+			end += int(p.size)
+		}
+		if check {
+			b := seg.flush(tmp[:0], ft.composing)
+			if len(b) != end-start {
+				return nil, false
+			}
+			for j, c := range b {
+				if src._byte(start+j) != c {
+					return nil, false
 				}
-				bp++
 			}
+		} else {
+			if out == nil {
+				out = make([]byte, start, n)
+				src.copySlice(out, 0, start)
+			}
+			out = seg.flush(out, ft.composing)
 		}
-		return true
-	})
-	for bp < len(s) {
-		if bp = decomposeSegment(&rb, bp, true); bp < 0 {
-			return false
-		}
-		bp, _ = rb.f.quickSpan(rb.src, bp, len(s), true)
+		pos = end
 	}
-	return true
+	return out, true
 }
 
 // patchTail fixes a case where a rune may be incorrectly normalized
@@ -191,14 +184,14 @@ func appendQuick(rb *reorderBuffer, i int) int {
 // Append returns f(append(out, b...)).
 // The buffer out must be nil, empty, or equal to f(out).
 func (f Form) Append(out []byte, src ...byte) []byte {
-	return f.doAppend(out, inputBytes(src), len(src))
+	return f.infoForForm().doAppend(out, input{bytes: src}, len(src))
 }
 
-func (f Form) doAppend(out []byte, src input, n int) []byte {
+func (ft *formInfo) doAppend(out []byte, src input, n int) []byte {
 	if n == 0 {
 		return out
 	}
-	ft := formTable[f]
+
 	// Attempt to do a quickSpan first so we can avoid initializing the reorderBuffer.
 	if len(out) == 0 {
 		p, _ := ft.quickSpan(src, 0, n, true)
@@ -259,20 +252,23 @@ func doAppendInner(rb *reorderBuffer, p int) []byte {
 // AppendString returns f(append(out, []byte(s))).
 // The buffer out must be nil, empty, or equal to f(out).
 func (f Form) AppendString(out []byte, src string) []byte {
-	return f.doAppend(out, inputString(src), len(src))
+	return f.infoForForm().doAppend(out, input{str: src}, len(src))
 }
 
 // QuickSpan returns a boundary n such that b[0:n] == f(b[0:n]).
 // It is not guaranteed to return the largest such n.
 func (f Form) QuickSpan(b []byte) int {
-	n, _ := formTable[f].quickSpan(inputBytes(b), 0, len(b), true)
+	n, _ := f.infoForForm().spanBytes(b, true)
 	return n
 }
 
 // Span implements transform.SpanningTransformer. It returns a boundary n such
 // that b[0:n] == f(b[0:n]). It is not guaranteed to return the largest such n.
-func (f Form) Span(b []byte, atEOF bool) (n int, err error) {
-	n, ok := formTable[f].quickSpan(inputBytes(b), 0, len(b), atEOF)
+func (f Form) Span(b []byte, atEOF bool) (int, error) {
+	return f.infoForForm().spanBytes(b, atEOF)
+}
+func (ft *formInfo) spanBytes(b []byte, atEOF bool) (n int, err error) {
+	n, ok := ft.quickSpan(inputBytes(b), 0, len(b), atEOF)
 	if n < len(b) {
 		if !ok {
 			err = transform.ErrEndOfSpan
@@ -285,8 +281,11 @@ func (f Form) Span(b []byte, atEOF bool) (n int, err error) {
 
 // SpanString returns a boundary n such that s[0:n] == f(s[0:n]).
 // It is not guaranteed to return the largest such n.
-func (f Form) SpanString(s string, atEOF bool) (n int, err error) {
-	n, ok := formTable[f].quickSpan(inputString(s), 0, len(s), atEOF)
+func (f Form) SpanString(s string, atEOF bool) (int, error) {
+	return f.infoForForm().spanString(s, atEOF)
+}
+func (ft *formInfo) spanString(s string, atEOF bool) (n int, err error) {
+	n, ok := ft.quickSpan(inputString(s), 0, len(s), atEOF)
 	if n < len(s) {
 		if !ok {
 			err = transform.ErrEndOfSpan
@@ -357,7 +356,7 @@ func (f *formInfo) quickSpan(src input, i, end int, atEOF bool) (n int, ok bool)
 // QuickSpanString returns a boundary n such that s[0:n] == f(s[0:n]).
 // It is not guaranteed to return the largest such n.
 func (f Form) QuickSpanString(s string) int {
-	n, _ := formTable[f].quickSpan(inputString(s), 0, len(s), true)
+	n, _ := f.infoForForm().spanString(s, true)
 	return n
 }
 
@@ -368,11 +367,14 @@ func (f Form) FirstBoundary(b []byte) int {
 }
 
 func (f Form) firstBoundary(src input, nsrc int) int {
+	return f.infoForForm().firstBoundary(src, nsrc)
+}
+func (ft *formInfo) firstBoundary(src input, nsrc int) int {
 	i := src.skipContinuationBytes(0)
 	if i >= nsrc {
 		return -1
 	}
-	fd := formTable[f]
+	fd := ft
 	ss := streamSafe(0)
 	// We should call ss.first here, but we can't as the first rune is
 	// skipped already. This means FirstBoundary can't really determine
@@ -416,13 +418,16 @@ func (f Form) NextBoundaryInString(s string, atEOF bool) int {
 }
 
 func (f Form) nextBoundary(src input, nsrc int, atEOF bool) int {
+	return f.infoForForm().nextBoundary(src, nsrc, atEOF)
+}
+func (ft *formInfo) nextBoundary(src input, nsrc int, atEOF bool) int {
 	if nsrc == 0 {
 		if atEOF {
 			return 0
 		}
 		return -1
 	}
-	fd := formTable[f]
+	fd := ft
 	info := fd.info(src, 0)
 	if info.isInvalid() {
 		if atEOF {
@@ -456,7 +461,7 @@ func (f Form) nextBoundary(src input, nsrc int, atEOF bool) int {
 // LastBoundary returns the position i of the last boundary in b
 // or -1 if b contains no boundary.
 func (f Form) LastBoundary(b []byte) int {
-	return lastBoundary(formTable[f], b)
+	return lastBoundary(f.infoForForm(), b)
 }
 
 func lastBoundary(fd *formInfo, b []byte) int {

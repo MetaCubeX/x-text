@@ -4,8 +4,6 @@
 
 package bidi
 
-import "unicode/utf8"
-
 // Properties provides access to BiDi properties of runes.
 type Properties struct {
 	entry uint8
@@ -59,148 +57,86 @@ var controlByteToClass = [16]Class{
 
 // LookupRune returns properties for r.
 func LookupRune(r rune) (p Properties, size int) {
-	var buf [4]byte
-	n := utf8.EncodeRune(buf[:], r)
-	return Lookup(buf[:n])
+	// Keep clients of LookupString and LookupRune on the same lookup path.
+	return LookupString(string(r))
 }
 
-// TODO: these lookup methods are based on the generated trie code. The returned
-// sizes have slightly different semantics from the generated code, in that it
-// always returns size==1 for an illegal UTF-8 byte (instead of the length
-// of the maximum invalid subsequence). Most Transformers, like unicode/norm,
-// leave invalid UTF-8 untouched, in which case it has performance benefits to
-// do so (without changing the semantics). Bidi requires the semantics used here
-// for the bidirule implementation to be compatible with the Go semantics.
-//  They ultimately should perhaps be adopted by all trie implementations, for
-// convenience sake.
-// This unrolled code also boosts performance of the secure/bidirule package by
-// about 30%.
-// So, to remove this code:
-//   - add option to trie generator to define return type.
-//   - always return 1 byte size for ill-formed UTF-8 runes.
+// Bidi consumes one byte for an invalid continuation, even if the
+// preceding bytes were valid. The general trie consumes the longest
+// invalid subsequence. Keep the two public entry points consistent.
 
 // Lookup returns properties for the first rune in s and the width in bytes of
 // its encoding. The size will be 0 if s does not hold enough bytes to complete
 // the encoding.
 func Lookup(s []byte) (p Properties, sz int) {
-	c0 := s[0]
-	switch {
-	case c0 < 0x80: // is ASCII
-		return Properties{entry: bidiValues[c0]}, 1
-	case c0 < 0xC2:
-		return Properties{}, 1
-	case c0 < 0xE0: // 2-byte UTF-8
-		if len(s) < 2 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c1)}, 2
-	case c0 < 0xF0: // 3-byte UTF-8
-		if len(s) < 3 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		o := uint32(i)<<6 + uint32(c1)
-		i = bidiIndex[o]
-		c2 := s[2]
-		if c2 < 0x80 || 0xC0 <= c2 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c2), last: c2}, 3
-	case c0 < 0xF8: // 4-byte UTF-8
-		if len(s) < 4 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		o := uint32(i)<<6 + uint32(c1)
-		i = bidiIndex[o]
-		c2 := s[2]
-		if c2 < 0x80 || 0xC0 <= c2 {
-			return Properties{}, 1
-		}
-		o = uint32(i)<<6 + uint32(c2)
-		i = bidiIndex[o]
-		c3 := s[3]
-		if c3 < 0x80 || 0xC0 <= c3 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c3)}, 4
+	c := s[0]
+	if c < 0x80 {
+		return Properties{entry: bidiValues[c]}, 1
 	}
-	// Illegal rune
-	return Properties{}, 1
+	if c < 0xc2 || c >= 0xf8 {
+		return Properties{}, 1
+	}
+	n := 2
+	if c >= 0xe0 {
+		n++
+	}
+	if c >= 0xf0 {
+		n++
+	}
+	if len(s) < n {
+		return Properties{}, 0
+	}
+	i := uint32(bidiLead[c&63])
+	for j := 1; ; j++ {
+		b := s[j]
+		if b&0xc0 != 0x80 {
+			return Properties{}, 1
+		}
+		if j+1 == n {
+			p.entry = trie.lookupValue(i, b)
+			if n == 3 {
+				p.last = b
+			}
+			return p, n
+		}
+		i = uint32(bidiAt(i<<6 + uint32(b)))
+	}
 }
 
 // LookupString returns properties for the first rune in s and the width in
 // bytes of its encoding. The size will be 0 if s does not hold enough bytes to
 // complete the encoding.
 func LookupString(s string) (p Properties, sz int) {
-	c0 := s[0]
-	switch {
-	case c0 < 0x80: // is ASCII
-		return Properties{entry: bidiValues[c0]}, 1
-	case c0 < 0xC2:
-		return Properties{}, 1
-	case c0 < 0xE0: // 2-byte UTF-8
-		if len(s) < 2 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c1)}, 2
-	case c0 < 0xF0: // 3-byte UTF-8
-		if len(s) < 3 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		o := uint32(i)<<6 + uint32(c1)
-		i = bidiIndex[o]
-		c2 := s[2]
-		if c2 < 0x80 || 0xC0 <= c2 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c2), last: c2}, 3
-	case c0 < 0xF8: // 4-byte UTF-8
-		if len(s) < 4 {
-			return Properties{}, 0
-		}
-		i := bidiIndex[c0]
-		c1 := s[1]
-		if c1 < 0x80 || 0xC0 <= c1 {
-			return Properties{}, 1
-		}
-		o := uint32(i)<<6 + uint32(c1)
-		i = bidiIndex[o]
-		c2 := s[2]
-		if c2 < 0x80 || 0xC0 <= c2 {
-			return Properties{}, 1
-		}
-		o = uint32(i)<<6 + uint32(c2)
-		i = bidiIndex[o]
-		c3 := s[3]
-		if c3 < 0x80 || 0xC0 <= c3 {
-			return Properties{}, 1
-		}
-		return Properties{entry: trie.lookupValue(uint32(i), c3)}, 4
+	c := s[0]
+	if c < 0x80 {
+		return Properties{entry: bidiValues[c]}, 1
 	}
-	// Illegal rune
-	return Properties{}, 1
+	if c < 0xc2 || c >= 0xf8 {
+		return Properties{}, 1
+	}
+	n := 2
+	if c >= 0xe0 {
+		n++
+	}
+	if c >= 0xf0 {
+		n++
+	}
+	if len(s) < n {
+		return Properties{}, 0
+	}
+	i := uint32(bidiLead[c&63])
+	for j := 1; ; j++ {
+		b := s[j]
+		if b&0xc0 != 0x80 {
+			return Properties{}, 1
+		}
+		if j+1 == n {
+			p.entry = trie.lookupValue(i, b)
+			if n == 3 {
+				p.last = b
+			}
+			return p, n
+		}
+		i = uint32(bidiAt(i<<6 + uint32(b)))
+	}
 }

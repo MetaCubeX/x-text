@@ -34,6 +34,10 @@ func (b *builder) print(w io.Writer) error {
 		b.StarterBlock = "t.utf8Start"
 	}
 
+	if b.Paged {
+		b.StarterBlock = b.Name + "Lead"
+		b.IndexTables = b.indexTables()
+	}
 	b.SourceType = "[]byte"
 	if err := lookupGen.Execute(w, b); err != nil {
 		return err
@@ -154,12 +158,13 @@ var {{.Name}}Values = [{{.Stats.NValueEntries}}]{{.ValueType}} {
 {{range $i, $v := .ValueBlocks}}{{printValues $i $v}}
 {{end}}}
 
+{{if .Paged}}{{.IndexTables}}{{else}}
 // {{.Name}}Index: {{len .IndexBlocks}} blocks, {{.Stats.NIndexEntries}} entries, {{.Stats.NIndexBytes}} bytes
 // Block 0 is the zero block.
 var {{.Name}}Index = [{{.Stats.NIndexEntries}}]{{.IndexType}} {
 {{range $i, $v := .IndexBlocks}}{{printIndex $b $i $v}}
 {{end}}}
-`
+{{end}}`
 
 // TODO: consider allowing zero-length strings after evaluating performance with
 // unicode/norm.
@@ -168,6 +173,22 @@ const lookupTemplate = `
 // the width in bytes of this encoding. The size will be 0 if s does not
 // hold enough bytes to complete the encoding. len(s) must be greater than 0.
 func (t *{{.Name}}Trie) lookup{{if eq .SourceType "string"}}String{{end}}(s {{.SourceType}}) (v {{.ValueType}}, sz int) {
+{{if .Paged}}
+ c:=s[0]
+ if c<0x80 {return {{.ASCIIBlock}}[c],1}
+ if c<0xc2 || c>=0xf8 {return 0,1}
+ n:=2
+ if c>=0xe0 {n++}
+ if c>=0xf0 {n++}
+ if len(s)<n {return 0,0}
+ i:=uint32({{.StarterBlock}}[c&63])
+ for j:=1;;j++ {
+  b:=s[j]
+  if b&0xc0!=0x80 {return 0,j}
+  if j+1==n {return t.lookupValue(i,b),n}
+  i=uint32({{.IndexAt "i<<6+uint32(b)"}})
+ }
+{{else}}
 	c0 := s[0]
 	switch {
 	case c0 < 0x80: // is ASCII
@@ -194,7 +215,7 @@ func (t *{{.Name}}Trie) lookup{{if eq .SourceType "string"}}String{{end}}(s {{.S
 			return 0, 1 // Illegal UTF-8: not a continuation byte.
 		}
 		o := uint32(i)<<6 + uint32(c1)
-		i = {{.Name}}Index[o]
+		i = {{.IndexAt "o"}}
 		c2 := s[2]
 		if c2 < 0x80 || 0xC0 <= c2 {
 			return 0, 2 // Illegal UTF-8: not a continuation byte.
@@ -210,13 +231,13 @@ func (t *{{.Name}}Trie) lookup{{if eq .SourceType "string"}}String{{end}}(s {{.S
 			return 0, 1 // Illegal UTF-8: not a continuation byte.
 		}
 		o := uint32(i)<<6 + uint32(c1)
-		i = {{.Name}}Index[o]
+		i = {{.IndexAt "o"}}
 		c2 := s[2]
 		if c2 < 0x80 || 0xC0 <= c2 {
 			return 0, 2 // Illegal UTF-8: not a continuation byte.
 		}
 		o = uint32(i)<<6 + uint32(c2)
-		i = {{.Name}}Index[o]
+		i = {{.IndexAt "o"}}
 		c3 := s[3]
 		if c3 < 0x80 || 0xC0 <= c3 {
 			return 0, 3 // Illegal UTF-8: not a continuation byte.
@@ -224,7 +245,7 @@ func (t *{{.Name}}Trie) lookup{{if eq .SourceType "string"}}String{{end}}(s {{.S
 		return t.lookupValue(uint32(i), c3), 4
 	}
 	// Illegal rune
-	return 0, 1
+	return 0, 1{{end}}
 }
 
 // lookup{{if eq .SourceType "string"}}String{{end}}Unsafe returns the trie value for the first UTF-8 encoding in s.
@@ -234,15 +255,15 @@ func (t *{{.Name}}Trie) lookup{{if eq .SourceType "string"}}String{{end}}Unsafe(
 	if c0 < 0x80 { // is ASCII
 		return {{.ASCIIBlock}}[c0]
 	}
-	i := {{.StarterBlock}}[c0]
+	i := {{if .Paged}}uint16({{.StarterBlock}}[c0&63]){{else}}{{.StarterBlock}}[c0]{{end}}
 	if c0 < 0xE0 { // 2-byte UTF-8
 		return t.lookupValue(uint32(i), s[1])
 	}
-	i = {{.Name}}Index[uint32(i)<<6+uint32(s[1])]
+	i = {{.IndexAt "uint32(i)<<6+uint32(s[1])"}}
 	if c0 < 0xF0 { // 3-byte UTF-8
 		return t.lookupValue(uint32(i), s[2])
 	}
-	i = {{.Name}}Index[uint32(i)<<6+uint32(s[2])]
+	i = {{.IndexAt "uint32(i)<<6+uint32(s[2])"}}
 	if c0 < 0xF8 { // 4-byte UTF-8
 		return t.lookupValue(uint32(i), s[3])
 	}

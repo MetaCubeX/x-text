@@ -13,8 +13,8 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"log"
+	"math"
 	"unicode"
 	"unicode/utf8"
 
@@ -102,17 +102,52 @@ func genTables() {
 	w := gen.NewCodeWriter()
 	defer w.WriteVersionedGoFile("tables.go", "idna")
 
+	fmt.Fprintln(w, `import "math/bits"`)
 	gen.WriteUnicodeVersion(w)
 
 	w.WriteVar("mappings", string(mappings))
-	w.WriteVar("mappingIndex", mappingIndex)
+	// Group the end offsets of eight mappings relative to the start
+	// of the group. Identical length sequences share a pattern.
+	var starts []uint16
+	var patterns, deltas []byte
+	seen := make(map[[8]byte]byte)
+	for start := 0; start+1 < len(mappingIndex); start += 8 {
+		base := mappingIndex[start]
+		starts = append(starts, base)
+		var ends [8]byte
+		for j := 0; j < 8 && start+j+1 < len(mappingIndex); j++ {
+			delta := mappingIndex[start+j+1] - base
+			if delta > 255 {
+				log.Fatal("mapping group spans more than 255 bytes")
+			}
+			ends[j] = byte(delta)
+		}
+		id, ok := seen[ends]
+		if !ok {
+			if len(seen) == 256 {
+				log.Fatal("more than 256 mapping patterns")
+			}
+			id = byte(len(seen))
+			seen[ends] = id
+			deltas = append(deltas, ends[:]...)
+		}
+		patterns = append(patterns, id)
+	}
+	fmt.Fprint(w, "var mappingBase = ")
+	w.WriteArray(starts)
+	fmt.Fprint(w, "\nvar mappingPattern = ")
+	w.WriteArray(patterns)
+	fmt.Fprint(w, "\nvar mappingDelta = ")
+	w.WriteArray(deltas)
+	fmt.Fprintln(w)
 	w.WriteVar("xorData", string(xorData))
 
-	sz, err := t.Gen(w, triegen.Compact(&normCompacter{}))
+	runs := &triegen.Bitmap[uint16]{Name: "idnaRun", Stride: 8, Palette: true}
+	sz, err := t.Gen(w, triegen.CompactIndex(), triegen.Compact(runs))
 	if err != nil {
 		log.Fatal(err)
 	}
-	w.Size += sz
+	w.Size += sz - runs.Saved
 }
 
 var (
@@ -141,6 +176,12 @@ func makeEntry(r rune, mapped string) info {
 		if x, ok := mapCache[mapped]; ok {
 			index = x
 		} else {
+			if index > math.MaxUint16>>indexShift {
+				log.Fatalf("%U: mapping index %d does not fit in a trie entry", r, index)
+			}
+			if len(mappings)+len(mapped) > math.MaxUint16 {
+				log.Fatalf("%U: mapping data exceeds %d bytes", r, math.MaxUint16)
+			}
 			mapCache[mapped] = index
 			mappings = append(mappings, mapped...)
 			mappingIndex = append(mappingIndex, uint16(len(mappings)))
@@ -168,116 +209,15 @@ func makeEntry(r rune, mapped string) info {
 	if x, ok := xorCache[mapped]; ok {
 		index = x
 	} else {
+		// The highest offsets are reserved for inline XOR masks.
+		if index >= inlineXOR>>indexShift {
+			log.Fatalf("%U: XOR offset %d overlaps the inline mask range", r, index)
+		}
 		xorCache[mapped] = index
 		xorData = append(xorData, byte(len(mapped)))
 		xorData = append(xorData, mapped...)
 	}
 	return xorBit | info(index)<<indexShift
-}
-
-// The following code implements a triegen.Compacter that was originally
-// designed for normalization. The IDNA table has some similarities with the
-// norm table. Using this compacter, together with the XOR pattern approach,
-// reduces the table size by roughly 100K. It can probably be compressed further
-// by also including elements of the compacter used by cases, but for now it is
-// good enough.
-
-const maxSparseEntries = 16
-
-type normCompacter struct {
-	sparseBlocks [][]uint64
-	sparseOffset []uint16
-	sparseCount  int
-}
-
-func mostFrequentStride(a []uint64) int {
-	counts := make(map[int]int)
-	var v int
-	for _, x := range a {
-		if stride := int(x) - v; v != 0 && stride >= 0 {
-			counts[stride]++
-		}
-		v = int(x)
-	}
-	var maxs, maxc int
-	for stride, cnt := range counts {
-		if cnt > maxc || (cnt == maxc && stride < maxs) {
-			maxs, maxc = stride, cnt
-		}
-	}
-	return maxs
-}
-
-func countSparseEntries(a []uint64) int {
-	stride := mostFrequentStride(a)
-	var v, count int
-	for _, tv := range a {
-		if int(tv)-v != stride {
-			if tv != 0 {
-				count++
-			}
-		}
-		v = int(tv)
-	}
-	return count
-}
-
-func (c *normCompacter) Size(v []uint64) (sz int, ok bool) {
-	if n := countSparseEntries(v); n <= maxSparseEntries {
-		return (n+1)*4 + 2, true
-	}
-	return 0, false
-}
-
-func (c *normCompacter) Store(v []uint64) uint32 {
-	h := uint32(len(c.sparseOffset))
-	c.sparseBlocks = append(c.sparseBlocks, v)
-	c.sparseOffset = append(c.sparseOffset, uint16(c.sparseCount))
-	c.sparseCount += countSparseEntries(v) + 1
-	return h
-}
-
-func (c *normCompacter) Handler() string {
-	return "idnaSparse.lookup"
-}
-
-func (c *normCompacter) Print(w io.Writer) (retErr error) {
-	p := func(f string, x ...interface{}) {
-		if _, err := fmt.Fprintf(w, f, x...); retErr == nil && err != nil {
-			retErr = err
-		}
-	}
-
-	ls := len(c.sparseBlocks)
-	p("// idnaSparseOffset: %d entries, %d bytes\n", ls, ls*2)
-	p("var idnaSparseOffset = %#v\n\n", c.sparseOffset)
-
-	ns := c.sparseCount
-	p("// idnaSparseValues: %d entries, %d bytes\n", ns, ns*4)
-	p("var idnaSparseValues = [%d]valueRange {", ns)
-	for i, b := range c.sparseBlocks {
-		p("\n// Block %#x, offset %#x", i, c.sparseOffset[i])
-		var v int
-		stride := mostFrequentStride(b)
-		n := countSparseEntries(b)
-		p("\n{value:%#04x,lo:%#02x},", stride, uint8(n))
-		for i, nv := range b {
-			if int(nv)-v != stride {
-				if v != 0 {
-					p(",hi:%#02x},", 0x80+i-1)
-				}
-				if nv != 0 {
-					p("\n{value:%#04x,lo:%#02x", nv, 0x80+i)
-				}
-			}
-			v = int(nv)
-		}
-		if v != 0 {
-			p(",hi:%#02x},", 0x80+len(b)-1)
-		}
-	}
-	p("\n}\n\n")
-	return
 }
 
 func allowedSTD3(r rune) bool {

@@ -8,6 +8,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 
 	"github.com/metacubex/x-text/internal/gen"
@@ -61,6 +62,7 @@ func genTables() {
 	w := gen.NewCodeWriter()
 	defer w.WriteVersionedGoFile(*outputFile, "bidi")
 
+	fmt.Fprintln(w, `import "math/bits"`)
 	gen.WriteUnicodeVersion(w)
 
 	t := triegen.NewTrie("bidi")
@@ -116,10 +118,7 @@ func genTables() {
 	})
 	visitDefaults(insert)
 
-	// TODO: use sparse blocks. This would reduce table size considerably
-	// from the looks of it.
-
-	sz, err := t.Gen(w)
+	sz, err := t.Gen(w, triegen.CompactIndex(), triegen.Compact(&triegen.Bitmap[uint8]{Name: "bidiRun"}))
 	if err != nil {
 		log.Fatal(err)
 	}

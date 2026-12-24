@@ -16,29 +16,35 @@ const MaxSegmentSize = maxByteBufferSize
 // An Iter iterates over a string or byte slice, while normalizing it
 // to a given Form.
 type Iter struct {
-	rb     reorderBuffer
-	buf    [maxByteBufferSize]byte
-	info   Properties // first character saved from previous iteration
-	next   iterFunc   // implementation of next depends on form
-	asciiF iterFunc
+	rb       reorderBuffer
+	buf      [maxByteBufferSize]byte
+	info     Properties // first character saved from previous iteration
+	next     iterFunc   // implementation of next depends on form
+	asciiF   iterFunc
+	nextMain iterFunc
 
-	p        int    // current position in input source
+	p        int // current position in input source
+	scratch  [maxDecompBytes]byte
 	multiSeg []byte // remainder of multi-segment decomposition
 }
 
 type iterFunc func(*Iter) []byte
 
+var iterMain = [...]iterFunc{NFC: nextComposed, NFD: nextDecomposed, NFKC: nextComposed, NFKD: nextDecomposed}
+
 // Init initializes i to iterate over src after normalizing it to Form f.
 func (i *Iter) Init(f Form, src []byte) {
 	i.p = 0
 	if len(src) == 0 {
-		i.setDone()
 		i.rb.nsrc = 0
+		i.setDone()
 		return
 	}
 	i.multiSeg = nil
+	i.rb.reset()
 	i.rb.init(f, src)
-	i.next = i.rb.f.nextMain
+	i.nextMain = iterMain[f]
+	i.next = i.nextMain
 	i.asciiF = nextASCIIBytes
 	i.info = i.rb.f.info(i.rb.src, i.p)
 	i.rb.ss.first(i.info)
@@ -48,13 +54,15 @@ func (i *Iter) Init(f Form, src []byte) {
 func (i *Iter) InitString(f Form, src string) {
 	i.p = 0
 	if len(src) == 0 {
-		i.setDone()
 		i.rb.nsrc = 0
+		i.setDone()
 		return
 	}
 	i.multiSeg = nil
+	i.rb.reset()
 	i.rb.initString(f, src)
-	i.next = i.rb.f.nextMain
+	i.nextMain = iterMain[f]
+	i.next = i.nextMain
 	i.asciiF = nextASCIIString
 	i.info = i.rb.f.info(i.rb.src, i.p)
 	i.rb.ss.first(i.info)
@@ -84,7 +92,8 @@ func (i *Iter) Seek(offset int64, whence int) (int64, error) {
 	}
 	i.p = int(abs)
 	i.multiSeg = nil
-	i.next = i.rb.f.nextMain
+	i.rb.reset()
+	i.next = i.nextMain
 	i.info = i.rb.f.info(i.rb.src, i.p)
 	i.rb.ss.first(i.info)
 	return abs, nil
@@ -138,7 +147,7 @@ func nextASCIIBytes(i *Iter) []byte {
 		return i.rb.src.bytes[p0:p]
 	}
 	i.info = i.rb.f.info(i.rb.src, i.p)
-	i.next = i.rb.f.nextMain
+	i.next = i.nextMain
 	return i.next(i)
 }
 
@@ -155,7 +164,7 @@ func nextASCIIString(i *Iter) []byte {
 		return i.buf[:1]
 	}
 	i.info = i.rb.f.info(i.rb.src, i.p)
-	i.next = i.rb.f.nextMain
+	i.next = i.nextMain
 	return i.next(i)
 }
 
@@ -167,7 +176,7 @@ func nextHangul(i *Iter) []byte {
 	} else if i.rb.src.hangul(next) == 0 {
 		i.rb.ss.next(i.info)
 		i.info = i.rb.f.info(i.rb.src, i.p)
-		i.next = i.rb.f.nextMain
+		i.next = i.nextMain
 		return i.next(i)
 	}
 	i.p = next
@@ -190,12 +199,12 @@ func nextMulti(i *Iter) []byte {
 		info := i.rb.f.info(input{bytes: d}, j)
 		if info.BoundaryBefore() {
 			i.multiSeg = d[j:]
-			return d[:j]
+			return d[:j:j]
 		}
 		j += int(info.size)
 	}
 	// treat last segment as normal decomposition
-	i.next = i.rb.f.nextMain
+	i.next = i.nextMain
 	return i.next(i)
 }
 
@@ -238,7 +247,7 @@ func nextDecomposed(i *Iter) (next []byte) {
 				return i.returnSlice(p, i.p)
 			}
 			outp++
-		} else if d := i.info.Decomposition(); d != nil {
+		} else if d := i.info.decomposition(i.rb.f.compat, i.scratch[:0]); d != nil {
 			// Note: If leading CCC != 0, then len(d) == 2 and last is also non-zero.
 			// Case 1: there is a leftover to copy.  In this case the decomposition
 			// must begin with a modifier and should always be appended.
@@ -408,7 +417,7 @@ doNorm:
 	i.info = i.rb.f.info(i.rb.src, i.p)
 	i.rb.ss.first(i.info)
 	if i.info.multiSegment() {
-		d := i.info.Decomposition()
+		d := i.info.decomposition(i.rb.f.compat, i.scratch[:0])
 		info := i.rb.f.info(input{bytes: d}, 0)
 		i.rb.insertUnsafe(input{bytes: d}, 0, info)
 		i.multiSeg = d[int(info.size):]

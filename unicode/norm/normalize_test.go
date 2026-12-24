@@ -962,18 +962,19 @@ func TestLinking(t *testing.T) {
 	`
 
 	baseline, errB := runNM(fmt.Sprintf(prog, "MaxSegmentSize"))
-	withTables, errT := runNM(fmt.Sprintf(prog, `NFC.String("")`))
-	if errB != nil || errT != nil {
-		t.Skipf("TestLinking failed: %v and %v", errB, errT)
+	withNFC, errC := runNM(fmt.Sprintf(prog, `NFC.String("")`))
+	withNFKC, errK := runNM(fmt.Sprintf(prog, `NFKC.String("")`))
+	if errB != nil || errC != nil || errK != nil {
+		t.Skipf("TestLinking failed: %v, %v, %v", errB, errC, errK)
 	}
-
-	symbols := []string{"norm.formTable", "norm.nfkcValues", "norm.decomps"}
-	for _, symbol := range symbols {
-		if strings.Contains(baseline, symbol) {
-			t.Errorf("found: %q unexpectedly", symbol)
+	for _, symbol := range []string{"norm.nfcForm", "norm.canon", "norm.pages", "norm.singles"} {
+		if strings.Contains(baseline, symbol) || !strings.Contains(withNFC, symbol) {
+			t.Errorf("unexpected NFC linkage for %q", symbol)
 		}
-		if !strings.Contains(withTables, symbol) {
-			t.Errorf("didn't find: %q unexpectedly", symbol)
+	}
+	for _, symbol := range []string{"norm.formTable", "norm.lookupInfoNFKC", "norm.compatDecomps", "norm.extraPages", "norm.extraIndex"} {
+		if strings.Contains(baseline, symbol) || strings.Contains(withNFC, symbol) || !strings.Contains(withNFKC, symbol) {
+			t.Errorf("unexpected NFKC linkage for %q", symbol)
 		}
 	}
 }

@@ -76,7 +76,9 @@ import (
 // builder builds a set of tries for associating values with runes. The set of
 // tries can share common index and value blocks.
 type builder struct {
-	Name string
+	Name        string
+	Paged       bool
+	IndexTables string
 
 	// ValueType is the type of the trie values looked up.
 	ValueType string
@@ -301,6 +303,9 @@ func (t *Trie) Insert(r rune, value uint64) {
 func (b *builder) Size() int {
 	// Index blocks.
 	sz := len(b.IndexBlocks) * blockSize * b.IndexSize
+	if b.Paged {
+		sz = b.Stats.NIndexBytes
+	}
 
 	// Skip the first compaction, which represents the normal value blocks, as
 	// its totalSize does not account for the ASCII blocks, which are managed

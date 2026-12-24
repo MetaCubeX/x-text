@@ -4,44 +4,12 @@
 
 package norm
 
-import "encoding/binary"
-
-// This file contains Form-specific logic and wrappers for data in tables.go.
-
-// Rune info is stored in a separate trie per composing form. A composing form
-// and its corresponding decomposing form share the same trie.  Each trie maps
-// a rune to a uint16. The values take two forms.  For v >= 0x8000:
-//   bits
-//   15:    1 (inverse of NFD_QC bit of qcInfo)
-//   12..7: qcInfo (see below). isYesD is always true (no decomposition).
-//    6..0: ccc (compressed CCC value).
-// For v < 0x8000, the respective rune has a decomposition and v is an index
-// into a byte array of UTF-8 decomposition sequences and additional info and
-// has the form:
-//    <header> <decomp_byte>* [<tccc> [<lccc>]]
-// The header contains the number of bytes in the decomposition (excluding this
-// length byte), with 33 mapped to 31 to fit in 5 bits.
-// (If any 31- or 32-byte decompositions come along, we could switch to using
-// use a general lookup table as long as there are at most 32 distinct lengths.)
-// The three most significant bits of this length byte correspond
-// to bit 5, 4, and 3 of qcInfo (see below).  The byte sequence itself starts at v+1.
-// The byte sequence is followed by a trailing and leading CCC if the values
-// for these are not zero.  The value of v determines which ccc are appended
-// to the sequences.  For v < firstCCC, there are none, for v >= firstCCC,
-// the sequence is followed by a trailing ccc, and for v >= firstLeadingCC
-// there is an additional leading ccc. The value of tccc itself is the
-// trailing CCC shifted left 2 bits. The two least-significant bits of tccc
-// are the number of trailing non-starters.
-
-const (
-	qcInfoMask      = 0x3F // to clear all but the relevant bits in a qcInfo
-	headerLenMask   = 0x1F // extract the length value from the header byte (31 => 33)
-	headerFlagsMask = 0xE0 // extract the qcInfo bits from the header byte
-)
+// The generated metadata and the lookup code live in trie.go.
+const qcInfoMask = 0x3F
 
 // Properties provides access to normalization properties of a rune.
 type Properties struct {
-	pos   uint8  // start position in reorderBuffer; used in composition.go
+	aux   uint8  // plane and decomposition flags
 	size  uint8  // length of UTF-8 encoding of this rune
 	ccc   uint8  // leading canonical combining class (ccc if not decomposition)
 	tccc  uint8  // trailing canonical combining class (ccc if not decomposition)
@@ -51,40 +19,34 @@ type Properties struct {
 }
 
 // functions dispatchable per form
-type lookupFunc func(b input, i int) Properties
+type lookupFunc func(r rune, n int) Properties
 
 // formInfo holds Form-specific functions and tables.
 type formInfo struct {
-	form                     Form
-	composing, compatibility bool // form type
-	info                     lookupFunc
-	nextMain                 iterFunc
+	form      Form
+	composing bool
+	lookup    lookupFunc
+
+	compat *[len(compatDecomps)]byte // nil for NFC and NFD
 }
 
-var formTable = []*formInfo{{
-	form:          NFC,
-	composing:     true,
-	compatibility: false,
-	info:          lookupInfoNFC,
-	nextMain:      nextComposed,
+// A constant NFC call can discard the compatibility tables.
+var nfcForm = &formInfo{form: NFC, composing: true, lookup: canon}
+
+var formTable = []*formInfo{nfcForm, {
+	form:      NFD,
+	composing: false,
+	lookup:    canon,
 }, {
-	form:          NFD,
-	composing:     false,
-	compatibility: false,
-	info:          lookupInfoNFC,
-	nextMain:      nextDecomposed,
+	form:      NFKC,
+	composing: true,
+	compat:    &compatDecomps,
+	lookup:    lookupInfoNFKC,
 }, {
-	form:          NFKC,
-	composing:     true,
-	compatibility: true,
-	info:          lookupInfoNFKC,
-	nextMain:      nextComposed,
-}, {
-	form:          NFKD,
-	composing:     false,
-	compatibility: true,
-	info:          lookupInfoNFKC,
-	nextMain:      nextDecomposed,
+	form:      NFKD,
+	composing: false,
+	compat:    &compatDecomps,
+	lookup:    lookupInfoNFKC,
 }}
 
 // We do not distinguish between boundaries for NFC, NFD, etc. to avoid
@@ -138,32 +100,12 @@ func (p Properties) isInert() bool {
 	return p.flags&qcInfoMask == 0 && p.ccc == 0
 }
 
-func (p Properties) multiSegment() bool {
-	return p.index >= firstMulti && p.index < endMulti
-}
-
 func (p Properties) nLeadingNonStarters() uint8 {
 	return p.nLead
 }
 
 func (p Properties) nTrailingNonStarters() uint8 {
 	return uint8(p.flags & 0x03)
-}
-
-// Decomposition returns the decomposition for the underlying rune
-// or nil if there is none.
-func (p Properties) Decomposition() []byte {
-	// TODO: create the decomposition for Hangul?
-	if p.index == 0 {
-		return nil
-	}
-	i := p.index
-	n := decomps[i] & headerLenMask
-	if n == 31 {
-		n = 33
-	}
-	i++
-	return decomps[i : i+uint16(n)]
 }
 
 // Size returns the length of UTF-8 encoding of the rune.
@@ -173,7 +115,7 @@ func (p Properties) Size() int {
 
 // CCC returns the canonical combining class of the underlying rune.
 func (p Properties) CCC() uint8 {
-	if p.index >= firstCCCZeroExcept {
+	if p.aux&4 != 0 {
 		return 0
 	}
 	return ccc[p.ccc]
@@ -192,22 +134,8 @@ func (p Properties) TrailCCC() uint8 {
 }
 
 // Recomposition
-// Each entry of recompMapPacked holds the two runes of the key and the
-// composed rune of the value packed into a big-endian uint64 as three
-// 21-bit fields, which is wide enough for any rune.
-// Note that the recomposition map for NFC and NFKC are identical.
-
+// Both table encodings use a pair of full 21-bit runes as the map key.
 const recompShift = 21
-
-func buildRecompMap() {
-	recompMap = make(map[uint64]rune, len(recompMapPacked)/8)
-	var buf [8]byte
-	for i := 0; i < len(recompMapPacked); i += 8 {
-		copy(buf[:], recompMapPacked[i:i+8])
-		e := binary.BigEndian.Uint64(buf[:])
-		recompMap[e>>recompShift] = rune(e & (1<<recompShift - 1))
-	}
-}
 
 // combine returns the combined rune or 0 if it doesn't exist.
 //
@@ -221,76 +149,9 @@ func combine(a, b rune) rune {
 	return recompMap[key]
 }
 
-func lookupInfoNFC(b input, i int) Properties {
-	v, sz := b.charinfoNFC(i)
-	return compInfo(v, sz)
-}
-
-func lookupInfoNFKC(b input, i int) Properties {
-	v, sz := b.charinfoNFKC(i)
-	return compInfo(v, sz)
-}
-
-// Properties returns properties for the first rune in s.
-func (f Form) Properties(s []byte) Properties {
-	if f == NFC || f == NFD {
-		return compInfo(nfcData.lookup(s))
+func (f Form) infoForForm() *formInfo {
+	if f == NFC {
+		return nfcForm
 	}
-	return compInfo(nfkcData.lookup(s))
-}
-
-// PropertiesString returns properties for the first rune in s.
-func (f Form) PropertiesString(s string) Properties {
-	if f == NFC || f == NFD {
-		return compInfo(nfcData.lookupString(s))
-	}
-	return compInfo(nfkcData.lookupString(s))
-}
-
-// compInfo converts the information contained in v and sz
-// to a Properties.  See the comment at the top of the file
-// for more information on the format.
-func compInfo(v uint16, sz int) Properties {
-	if sz == 0 {
-		return Properties{flags: 0x80, size: 1}
-	}
-	if v == 0 {
-		return Properties{size: uint8(sz)}
-	} else if v >= 0x8000 {
-		p := Properties{
-			size:  uint8(sz),
-			ccc:   uint8(v),
-			tccc:  uint8(v),
-			flags: qcInfo(v>>8) & 0x3f,
-		}
-		if p.ccc > 0 || p.combinesBackward() {
-			p.nLead = uint8(p.flags & 0x3)
-		}
-		return p
-	}
-	// has decomposition
-	h := decomps[v]
-	f := (qcInfo(h&headerFlagsMask) >> 2) | 0x4
-	p := Properties{size: uint8(sz), flags: f, index: v}
-	if v >= firstCCC {
-		n := uint16(h & headerLenMask)
-		if n == 31 {
-			n = 33
-		}
-		v += n + 1
-		c := decomps[v]
-		p.tccc = c >> 2
-		p.flags |= qcInfo(c & 0x3)
-		if v >= firstLeadingCCC {
-			p.nLead = c & 0x3
-			if v >= firstStarterWithNLead {
-				// We were tricked. Remove the decomposition.
-				p.flags &= 0x03
-				p.index = 0
-				return p
-			}
-			p.ccc = decomps[v+1]
-		}
-	}
-	return p
+	return formTable[f]
 }

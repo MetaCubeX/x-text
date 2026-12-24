@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/metacubex/x-text/internal/gen"
-	"github.com/metacubex/x-text/internal/triegen"
 	"github.com/metacubex/x-text/internal/ucd"
 )
 
@@ -524,21 +523,6 @@ func computeNonStarterCounts() {
 	}
 }
 
-func printBytes(w io.Writer, b []byte, name string) {
-	fmt.Fprintf(w, "// %s: %d bytes\n", name, len(b))
-	fmt.Fprintf(w, "var %s = [...]byte {", name)
-	for i, c := range b {
-		switch {
-		case i%64 == 0:
-			fmt.Fprintf(w, "\n// Bytes %x - %x\n", i, i+63)
-		case i%8 == 0:
-			fmt.Fprintf(w, "\n")
-		}
-		fmt.Fprintf(w, "0x%.2X, ", c)
-	}
-	fmt.Fprint(w, "\n}\n\n")
-}
-
 // See forminfo.go for format.
 func makeEntry(f *FormInfo, c *Char) uint16 {
 	e := uint16(0)
@@ -564,162 +548,211 @@ func makeEntry(f *FormInfo, c *Char) uint16 {
 	return e
 }
 
-// decompSet keeps track of unique decompositions, grouped by whether
-// the decomposition is followed by a trailing and/or leading CCC.
-type decompSet [7]map[string]bool
-
-const (
-	normalDecomp = iota
-	firstMulti
-	firstCCC
-	endMulti
-	firstLeadingCCC
-	firstCCCZeroExcept
-	firstStarterWithNLead
-	lastDecomp
-)
-
-var cname = []string{"firstMulti", "firstCCC", "endMulti", "firstLeadingCCC", "firstCCCZeroExcept", "firstStarterWithNLead", "lastDecomp"}
-
-func makeDecompSet() decompSet {
-	m := decompSet{}
-	for i := range m {
-		m[i] = make(map[string]bool)
+// Write the arrays in a fixed order to make regeneration deterministic.
+func table[T uint8 | uint16 | uint32 | uint64](w io.Writer, name, typ string, data []T) int {
+	fmt.Fprintf(w, "var %s = [...]%s{\n", name, typ)
+	for i, x := range data {
+		fmt.Fprintf(w, "%#x,", x)
+		if i%12 == 11 {
+			fmt.Fprintln(w)
+		}
 	}
-	return m
+	fmt.Fprintln(w, "\n}")
+	return binary.Size(data)
 }
-func (m *decompSet) insert(key int, s string) {
-	m[key][s] = true
+
+// Properties common to many characters share a single word. See prop in trie.go.
+func properties(c *Char, form int) uint32 {
+	f := &c.forms[form]
+	d := f.expandedDecomp
+	flags := uint32(makeEntry(f, c) & 63)
+	lead, trail := c.ccc, c.ccc
+	var extra uint32
+	if len(d) > 0 {
+		lead, trail = ccc(d[0]), ccc(d[len(d)-1])
+		for _, r := range d[1:] {
+			if ccc(r) == 0 && !chars[r].forms[FCanonical].combinesBackward {
+				extra |= 1 << 25
+			}
+		}
+		if lead != c.ccc {
+			if c.ccc != 0 {
+				log.Fatalf("%U: unexpected change of CCC", c.codePoint)
+			}
+			extra |= 1 << 26
+		}
+	}
+	if lead >= 64 || trail >= 64 || c.nLeadingNonStarters > 3 {
+		log.Fatal("normalization property overflow")
+	}
+	return uint32(lead) | uint32(trail)<<6 | uint32(c.nLeadingNonStarters)<<12 | flags<<14 | extra
+}
+
+func propertyIndex(words *[]uint32, word uint32) int {
+	for i, v := range *words {
+		if v == word {
+			return i
+		}
+	}
+	*words = append(*words, word)
+	return len(*words) - 1
 }
 
 func printCharInfoTables(w io.Writer) int {
-	mkstr := func(r rune, f *FormInfo, c *Char) (int, string) {
-		d := f.expandedDecomp
-		s := string([]rune(d))
-		slen := len(s)
-		if slen == 31 || slen == 32 || slen > 33 {
-			log.Fatalf("%U: too many bytes in decomposition: %d", slen)
-		}
-		if slen == 33 {
-			slen = 31
-		}
-		head := uint8(slen) | uint8(makeEntry(f, c)>>3<<5)
-		s = string([]byte{head}) + s
-
-		lccc := ccc(d[0])
-		tccc := ccc(d[len(d)-1])
-		cc := ccc(r)
-		if cc != 0 && lccc == 0 && tccc == 0 {
-			log.Fatalf("%U: trailing and leading ccc are 0 for non-zero ccc %d", r, cc)
-		}
-		if tccc < lccc && lccc != 0 {
-			const msg = "%U: lccc (%d) must be <= tcc (%d)"
-			log.Fatalf(msg, r, lccc, tccc)
-		}
-		index := normalDecomp
-		nTrail := chars[r].nTrailingNonStarters
-		nLead := chars[r].nLeadingNonStarters
-		if tccc > 0 || lccc > 0 || nTrail > 0 {
-			tccc <<= 2
-			tccc |= nTrail
-			s += string([]byte{tccc})
-			index = endMulti
-			for _, r := range d[1:] {
-				if ccc(r) == 0 && !chars[r].forms[FCanonical].combinesBackward {
-					index = firstCCC
-				}
+	// A 16-bit run stores its inclusive end within a page and a property index.
+	var pages []uint16
+	ends := []uint16{0}
+	words := []uint32{0}
+	var ascii [128]byte
+	var singletons []uint32
+	var singles []uint16
+	var planes []byte
+	prev, length := -2, 0
+	for base := 0; base < len(chars); base += 512 {
+		var page []uint16
+		for j := 0; j < 512; j++ {
+			r := base + j
+			c := &chars[r]
+			word := properties(c, FCanonical)
+			if r < 128 {
+				ascii[r] = byte(word >> 14)
+				word = 0
 			}
-			if lccc > 0 || nLead > 0 {
-				s += string([]byte{lccc})
-				if index == firstCCC {
-					log.Fatalf("%U: multi-segment decomposition not supported for decompositions with leading CCC != 0", r)
-				}
-				index = firstLeadingCCC
+			if isHangul(rune(r)) {
+				word = 0
 			}
-			if cc != lccc {
-				if cc != 0 {
-					log.Fatalf("%U: for lccc != ccc, expected ccc to be 0; was %d", r, cc)
-				}
-				index = firstCCCZeroExcept
+			idx := propertyIndex(&words, word)
+			if idx >= 128 {
+				log.Fatal("too many NFC properties")
 			}
-		} else if len(d) > 1 {
-			index = firstMulti
-		}
-		return index, s
-	}
+			if n := len(page); n > 0 && int(page[n-1]&127) == idx {
+				page = page[:n-1]
+			}
+			page = append(page, uint16(j<<7|idx))
 
-	decompSet := makeDecompSet()
-	const nLeadStr = "\x00\x01" // 0-byte length and tccc with nTrail.
-	decompSet.insert(firstStarterWithNLead, nLeadStr)
-
-	// Store the uniqued decompositions in a byte buffer,
-	// preceded by their byte length.
-	for _, c := range chars {
-		for _, f := range c.forms {
-			if len(f.expandedDecomp) == 0 {
+			// Reversible pairs are already stored in code point order in the
+			// recomposition table. Keep only the other canonical decompositions.
+			f := &c.forms[FCanonical]
+			d := f.expandedDecomp
+			if len(d) == 0 {
 				continue
 			}
-			index, s := mkstr(c.codePoint, &f, &c)
-			decompSet.insert(index, s)
-		}
-	}
-
-	decompositions := bytes.NewBuffer(make([]byte, 0, 10000))
-	size := 0
-	positionMap := make(map[string]uint16)
-	decompositions.WriteString("\000")
-	fmt.Fprintln(w, "const (")
-	for i, m := range decompSet {
-		sa := []string{}
-		for s := range m {
-			sa = append(sa, s)
-		}
-		sort.Strings(sa)
-		for _, s := range sa {
-			p := decompositions.Len()
-			decompositions.WriteString(s)
-			positionMap[s] = uint16(p)
-		}
-		if cname[i] != "" {
-			fmt.Fprintf(w, "%s = 0x%X\n", cname[i], decompositions.Len())
-		}
-	}
-	fmt.Fprintln(w, "maxDecomp = 0x8000")
-	fmt.Fprintln(w, ")")
-	b := decompositions.Bytes()
-	printBytes(w, b, "decomps")
-	size += len(b)
-
-	varnames := []string{"nfc", "nfkc"}
-	for i := 0; i < FNumberOfFormTypes; i++ {
-		trie := triegen.NewTrie(varnames[i])
-
-		for r, c := range chars {
-			f := c.forms[i]
-			d := f.expandedDecomp
-			if len(d) != 0 {
-				_, key := mkstr(c.codePoint, &f, &c)
-				trie.Insert(rune(r), uint64(positionMap[key]))
-				if c.ccc != ccc(d[0]) {
-					// We assume the lead ccc of a decomposition !=0 in this case.
-					if ccc(d[0]) == 0 {
-						log.Fatalf("Expected leading CCC to be non-zero; ccc is %d", c.ccc)
-					}
+			if len(string(d)) > 12 {
+				log.Fatalf("%U: increase maxDecompBytes", r)
+			}
+			if !f.isOneWay {
+				// splitPair only recurses on the first rune, at most once
+				// per trailing non-starter.
+				if len(f.decomp) != 2 || (word>>14)&24 == 16 ||
+					len(chars[f.decomp[1]].forms[FCanonical].expandedDecomp) != 0 ||
+					len(d)-1 > int(c.nTrailingNonStarters) {
+					log.Fatalf("%U: cannot recover decomposition from pair", r)
 				}
-			} else if c.nLeadingNonStarters > 0 && len(f.expandedDecomp) == 0 && c.ccc == 0 && !f.combinesBackward {
-				// Handle cases where it can't be detected that the nLead should be equal
-				// to nTrail.
-				trie.Insert(c.codePoint, uint64(positionMap[nLeadStr]))
-			} else if v := makeEntry(&f, &c)<<8 | uint16(c.ccc); v != 0 {
-				trie.Insert(c.codePoint, uint64(0x8000|v))
+				continue
+			}
+			if word>>14&24 != 16 || r >= 1<<18 || len(d) > 7 || len(singles) >= 2048 {
+				log.Fatalf("%U: singleton overflow", r)
+			}
+			if r != prev+1 || len(d) != length {
+				singletons = append(singletons, uint32(r<<14|len(d)<<11|len(singles)))
+			}
+			prev, length = r, len(d)
+			for _, x := range d {
+				if x >= 1<<18 {
+					log.Fatalf("%U: decomposition plane overflow", x)
+				}
+				j := len(singles) % 4
+				if j == 0 {
+					planes = append(planes, 0)
+				}
+				planes[len(planes)-1] |= byte(x>>16) << (j * 2)
+				singles = append(singles, uint16(x))
 			}
 		}
-		sz, err := trie.Gen(w, triegen.Compact(&normCompacter{name: varnames[i]}))
-		if err != nil {
-			log.Fatal(err)
+		if len(page) == 1 && page[0]&127 == 0 {
+			pages = append(pages, 0)
+			continue
 		}
-		size += sz
+		if len(ends)+1+len(page) > 65535 {
+			log.Fatal("too many property runs")
+		}
+		pages = append(pages, uint16(len(ends)))
+		ends = append(ends, uint16(len(page)))
+		ends = append(ends, page...)
 	}
+	for len(pages) > 0 && pages[len(pages)-1] == 0 {
+		pages = pages[:len(pages)-1]
+	}
+	size := table(w, "pages", "uint16", pages)
+	size += table(w, "ends", "uint16", ends)
+	size += table(w, "nfcMeta", "uint32", words)
+	size += table(w, "nfcASCII", "uint8", ascii[:])
+	size += table(w, "singletons", "uint32", singletons)
+	size += table(w, "singles", "uint16", singles)
+	size += table(w, "planes", "byte", planes)
+	return size + printCompatibility(w)
+}
+
+// Store only differences from canonical normalization. For a nonempty
+// 64-rune page each set bit identifies one consecutive record index.
+func printCompatibility(w io.Writer) int {
+	var pages []byte
+	masks := []uint64{0}
+	offsets := []uint16{0}
+	var indexes []uint16
+	words := []uint32{0}
+	data := []byte{0}
+	seen := make(map[string]uint16)
+	for base := 0; base < len(chars); base += 64 {
+		var mask uint64
+		start := len(indexes)
+		for j := 0; j < 64; j++ {
+			c := &chars[base+j]
+			if c.codePoint == 0 {
+				continue
+			}
+			d := string(c.forms[FCompatibility].expandedDecomp)
+			word := properties(c, FCompatibility)
+			if word == properties(c, FCanonical) && d == string(c.forms[FCanonical].expandedDecomp) {
+				continue
+			}
+			i := propertyIndex(&words, word)
+			if len(d) == 0 || len(d) > 255 || i > 255 {
+				log.Fatalf("%U: invalid compatibility record", base+j)
+			}
+			key := string([]byte{byte(i), byte(len(d))}) + d
+			off, ok := seen[key]
+			if !ok {
+				if len(data)+len(key) > 65535 {
+					log.Fatal("too many compatibility bytes")
+				}
+				off = uint16(len(data))
+				seen[key] = off
+				data = append(data, key...)
+			}
+			mask |= 1 << j
+			indexes = append(indexes, off)
+		}
+		if mask == 0 {
+			pages = append(pages, 0)
+			continue
+		}
+		if len(masks) > 255 || len(indexes) > 65535 {
+			log.Fatal("too many compatibility entries")
+		}
+		pages = append(pages, byte(len(masks)))
+		masks = append(masks, mask)
+		offsets = append(offsets, uint16(start))
+	}
+	for len(pages) > 0 && pages[len(pages)-1] == 0 {
+		pages = pages[:len(pages)-1]
+	}
+	size := table(w, "extraPages", "byte", pages)
+	size += table(w, "extraMask", "uint64", masks)
+	size += table(w, "extraOffset", "uint16", offsets)
+	size += table(w, "extraIndex", "uint16", indexes)
+	size += table(w, "extraMeta", "uint32", words)
+	size += table(w, "compatDecomps", "byte", data)
 	return size
 }
 
@@ -751,7 +784,9 @@ func makeTables() {
 			max = n
 		}
 	}
-	fmt.Fprintln(w, `import "sync"`)
+	fmt.Fprintln(w, `import (
+ "sync"
+)`)
 	fmt.Fprintln(w)
 
 	fmt.Fprintln(w, "const (")
@@ -762,7 +797,7 @@ func makeTables() {
 	fmt.Fprintln(w, "\t// may need to write atomically for any Form. Making a destination buffer at")
 	fmt.Fprintln(w, "\t// least this size ensures that Transform can always make progress and that")
 	fmt.Fprintln(w, "\t// the user does not need to grow the buffer on an ErrShortDst.")
-	fmt.Fprintf(w, "\tMaxTransformChunkSize = %d+maxNonStarters*4\n", len(string(0x034F))+max)
+	fmt.Fprintf(w, "\tMaxTransformChunkSize = %d+maxNonStarters*4\n", len(string('\u034F'))+max)
 	fmt.Fprintln(w, ")\n")
 
 	// Print the CCC remap table.
@@ -802,20 +837,54 @@ func makeTables() {
 		fmt.Fprintf(w, "// recompMap: %d bytes (entries only)\n", sz)
 		fmt.Fprintln(w, "var recompMap map[uint64]rune")
 		fmt.Fprintln(w, "var recompMapOnce sync.Once\n")
-		fmt.Fprintln(w, `const recompMapPacked = "" +`)
+		// Go 1.27 and 1.28 both use Unicode 17, with different packed
+		// string formats. Only the format referenced by buildRecompMap
+		// is retained by the linker.
+		version := gen.UnicodeVersion()
+		legacy := version == "13.0.0" || version == "15.0.0" || version == "17.0.0"
+		modern := version != "13.0.0" && version != "15.0.0"
+		var old, planes []byte
+		if modern {
+			fmt.Fprintln(w, `const recompMapPacked = "" +`)
+		}
 		var buf [8]byte
 		for i, c := range chars {
 			f := c.forms[FCanonical]
 			d := f.decomp
-			if !f.isOneWay && len(d) > 0 {
+			if f.isOneWay || len(d) == 0 {
+				continue
+			}
+			if legacy {
+				// Store the low 16 bits of each input as in older Go
+				// versions. Preserve the high bits from the first
+				// supplementary character to the end of the table.
+				binary.BigEndian.PutUint16(buf[:2], uint16(d[0]))
+				binary.BigEndian.PutUint16(buf[2:4], uint16(d[1]))
+				binary.BigEndian.PutUint32(buf[4:], uint32(i))
+				old = append(old, buf[:]...)
+				if len(planes) != 0 || d[0]|d[1] >= 1<<16 {
+					planes = append(planes, byte(d[0]>>16), byte(d[1]>>16))
+				}
+			}
+			if modern {
 				key := uint64(d[0])<<recompShift | uint64(d[1])
 				binary.BigEndian.PutUint64(buf[:], key<<recompShift|uint64(i))
 				fmt.Fprintf(w, "\t\t%q + // 0x%.5X 0x%.5X: 0x%.5X\n", string(buf[:]), d[0], d[1], i)
 			}
 		}
-		// hack so we don't have to special case the trailing plus sign
-		fmt.Fprintf(w, `	""`)
-		fmt.Fprintln(w)
+		if modern {
+			fmt.Fprintln(w, ` ""`)
+		}
+		if legacy {
+			fmt.Fprintln(w, `const legacyRecomp = "" +`)
+			for len(old) > 64 {
+				fmt.Fprintf(w, "\t%q +\n", string(old[:64]))
+				old = old[64:]
+			}
+			fmt.Fprintf(w, "\t%q\n", string(old))
+			fmt.Fprintf(w, "const recompPlanes = %q\n", string(planes))
+		}
+
 	}
 
 	fmt.Fprintf(w, "// Total size of tables: %dKB (%d bytes)\n", (size+512)/1024, size)

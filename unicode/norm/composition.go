@@ -13,6 +13,7 @@ const (
 	maxBufferSize    = maxNonStarters + 2
 	maxNFCExpansion  = 3  // NFC(0x1D160)
 	maxNFKCExpansion = 18 // NFKC(0xFDFA)
+	maxDecompBytes   = 12 // longest canonical decomposition in UTF-8
 
 	maxByteBufferSize = utf8.UTFMax * maxBufferSize // 128
 )
@@ -90,23 +91,108 @@ func (ss streamSafe) isMax() bool {
 // GraphemeJoiner is inserted after maxNonStarters non-starter runes.
 const GraphemeJoiner = "\u034F"
 
-// reorderBuffer is used to normalize a single segment.  Characters inserted with
-// insert are decomposed and reordered based on CCC. The compose method can
-// be used to recombine characters.  Note that the byte buffer does not hold
-// the UTF-8 characters in order.  Only the rune array is maintained in sorted
-// order. flush writes the resulting segment to a byte array.
+type smallSegment struct {
+	r     [maxBufferSize + maxNFKCExpansion]rune
+	c     [maxBufferSize + maxNFKCExpansion]uint8
+	nrune int
+}
+
+// Insert r in canonical combining class order.
+func (s *smallSegment) push(r rune, cc uint8) {
+	i := s.nrune
+	for cc != 0 && i > 0 && s.c[i-1] > cc {
+		s.r[i], s.c[i] = s.r[i-1], s.c[i-1]
+		i--
+	}
+	s.r[i], s.c[i] = r, cc
+	s.nrune++
+}
+
+func (s *smallSegment) add(r rune, p Properties, ft *formInfo) {
+	if hangulBase <= r && r < hangulEnd {
+		x := r - hangulBase
+		s.push(jamoLBase+x/jamoVTCount, 0)
+		s.push(jamoVBase+x%jamoVTCount/jamoTCount, 0)
+		if t := x % jamoTCount; t != 0 {
+			s.push(jamoTBase+t, 0)
+		}
+	} else if p.hasDecomposition() {
+		var buf [maxDecompBytes]byte
+		a := p.decomposition(ft.compat, buf[:0])
+		for len(a) > 0 {
+			x, n := utf8.DecodeRune(a)
+			cc := p.tccc
+			if n < len(a) {
+				cc = canon(x, n).ccc
+			}
+			s.push(x, cc)
+			a = a[n:]
+		}
+	} else {
+		s.push(r, p.ccc)
+	}
+}
+
+func (s *smallSegment) flush(dst []byte, compose bool) []byte {
+	if compose {
+		s.compose()
+	}
+	return s.write(dst)
+}
+
+func (s *smallSegment) compose() {
+	recompMapOnce.Do(buildRecompMap)
+	k, starter := 0, 0
+	var last uint8
+	for i := 0; i < s.nrune; i++ {
+		b, c := s.r[i], s.c[i]
+		if k != 0 && (last == 0 || last < c) {
+			a := s.r[starter]
+			if x := joinPair(a, b); x != 0 {
+				s.r[starter] = x
+				continue
+			}
+		}
+		if c == 0 {
+			starter = k
+		}
+		s.r[k] = b
+		last = c
+		k++
+	}
+	s.nrune = k
+}
+
+func (s *smallSegment) write(dst []byte) []byte {
+	for _, r := range s.r[:s.nrune] {
+		if r >= 0 {
+			dst = utf8.AppendRune(dst, r)
+		} else {
+			for v := uint32(r); v != 0; v <<= 8 {
+				dst = append(dst, byte(v>>24))
+			}
+		}
+	}
+	s.nrune = 0
+	return dst
+}
+func joinPair(a, b rune) rune {
+	switch {
+	case jamoLBase <= a && a < jamoLEnd && jamoVBase <= b && b < jamoVEnd:
+		return hangulBase + ((a-jamoLBase)*jamoVCount+b-jamoVBase)*jamoTCount
+	case hangulBase <= a && a < hangulEnd && (a-hangulBase)%jamoTCount == 0 && jamoTBase < b && b < jamoTEnd:
+		return a + b - jamoTBase
+	}
+	return recompMap[uint64(a)<<21|uint64(b)]
+}
+
+// reorderBuffer adds input and flush state for streams and iterators.
 type reorderBuffer struct {
-	rune  [maxBufferSize]Properties // Per character info.
-	byte  [maxByteBufferSize]byte   // UTF-8 buffer. Referenced by runeInfo.pos.
-	nbyte uint8                     // Number or bytes.
-	ss    streamSafe                // For limiting length of non-starter sequence.
-	nrune int                       // Number of runeInfos.
-	f     formInfo
-
-	src      input
-	nsrc     int
-	tmpBytes input
-
+	smallSegment
+	ss     streamSafe
+	f      formInfo
+	src    input
+	nsrc   int
 	out    []byte
 	flushF func(*reorderBuffer) bool
 }
@@ -133,7 +219,6 @@ func (rb *reorderBuffer) setFlusher(out []byte, f func(*reorderBuffer) bool) {
 // reset discards all characters from the buffer.
 func (rb *reorderBuffer) reset() {
 	rb.nrune = 0
-	rb.nbyte = 0
 }
 
 func (rb *reorderBuffer) doFlush() bool {
@@ -145,64 +230,10 @@ func (rb *reorderBuffer) doFlush() bool {
 	return res
 }
 
-// appendFlush appends the normalized segment to rb.out.
-func appendFlush(rb *reorderBuffer) bool {
-	for i := 0; i < rb.nrune; i++ {
-		start := rb.rune[i].pos
-		end := start + rb.rune[i].size
-		rb.out = append(rb.out, rb.byte[start:end]...)
-	}
-	return true
-}
+func appendFlush(rb *reorderBuffer) bool           { rb.out = rb.write(rb.out); return true }
+func (rb *reorderBuffer) flush(out []byte) []byte  { return rb.write(out) }
+func (rb *reorderBuffer) flushCopy(buf []byte) int { return len(rb.write(buf[:0])) }
 
-// flush appends the normalized segment to out and resets rb.
-func (rb *reorderBuffer) flush(out []byte) []byte {
-	for i := 0; i < rb.nrune; i++ {
-		start := rb.rune[i].pos
-		end := start + rb.rune[i].size
-		out = append(out, rb.byte[start:end]...)
-	}
-	rb.reset()
-	return out
-}
-
-// flushCopy copies the normalized segment to buf and resets rb.
-// It returns the number of bytes written to buf.
-func (rb *reorderBuffer) flushCopy(buf []byte) int {
-	p := 0
-	for i := 0; i < rb.nrune; i++ {
-		runep := rb.rune[i]
-		p += copy(buf[p:], rb.byte[runep.pos:runep.pos+runep.size])
-	}
-	rb.reset()
-	return p
-}
-
-// insertOrdered inserts a rune in the buffer, ordered by Canonical Combining Class.
-// It returns false if the buffer is not large enough to hold the rune.
-// It is used internally by insert and insertString only.
-func (rb *reorderBuffer) insertOrdered(info Properties) {
-	n := rb.nrune
-	b := rb.rune[:]
-	cc := info.ccc
-	if cc > 0 {
-		// Find insertion position + move elements to make room.
-		for ; n > 0; n-- {
-			if b[n-1].ccc <= cc {
-				break
-			}
-			b[n] = b[n-1]
-		}
-	}
-	rb.nrune += 1
-	pos := uint8(rb.nbyte)
-	rb.nbyte += utf8.UTFMax
-	info.pos = pos
-	b[n] = info
-}
-
-// insertErr is an error code returned by insert. Using this type instead
-// of error improves performance up to 20% for many of the benchmarks.
 type insertErr int
 
 const (
@@ -211,98 +242,34 @@ const (
 	iShortSrc
 )
 
-// insertFlush inserts the given rune in the buffer ordered by CCC.
-// If a decomposition with multiple segments are encountered, they leading
-// ones are flushed.
-// It returns a non-zero error code if the rune was not inserted.
 func (rb *reorderBuffer) insertFlush(src input, i int, info Properties) insertErr {
-	if rune := src.hangul(i); rune != 0 {
-		rb.decomposeHangul(rune)
-		return iSuccess
+	if info.multiSegment() {
+		var tmp [maxDecompBytes]byte
+		return rb.insertDecomposed(info.decomposition(rb.f.compat, tmp[:0]))
 	}
-	if info.hasDecomposition() {
-		return rb.insertDecomposed(info.Decomposition())
-	}
-	rb.insertSingle(src, i, info)
+	r, _ := src.nextRune(i)
+	rb.add(r, info, &rb.f)
 	return iSuccess
 }
-
-// insertUnsafe inserts the given rune in the buffer ordered by CCC.
-// It is assumed there is sufficient space to hold the runes. It is the
-// responsibility of the caller to ensure this. This can be done by checking
-// the state returned by the streamSafe type.
 func (rb *reorderBuffer) insertUnsafe(src input, i int, info Properties) {
-	if rune := src.hangul(i); rune != 0 {
-		rb.decomposeHangul(rune)
-	}
-	if info.hasDecomposition() {
-		// TODO: inline.
-		rb.insertDecomposed(info.Decomposition())
-	} else {
-		rb.insertSingle(src, i, info)
-	}
+	rb.insertFlush(src, i, info)
 }
-
-// insertDecomposed inserts an entry in to the reorderBuffer for each rune
-// in dcomp. dcomp must be a sequence of decomposed UTF-8-encoded runes.
-// It flushes the buffer on each new segment start.
-func (rb *reorderBuffer) insertDecomposed(dcomp []byte) insertErr {
-	rb.tmpBytes.setBytes(dcomp)
-	// As the streamSafe accounting already handles the counting for modifiers,
-	// we don't have to call next. However, we do need to keep the accounting
-	// intact when flushing the buffer.
-	for i := 0; i < len(dcomp); {
-		info := rb.f.info(rb.tmpBytes, i)
-		if info.BoundaryBefore() && rb.nrune > 0 && !rb.doFlush() {
+func (rb *reorderBuffer) insertDecomposed(d []byte) insertErr {
+	for len(d) > 0 {
+		r, sz := inputBytes(d).nextRune(0)
+		p := rb.f.lookup(r, sz)
+		sz = int(p.size)
+		// Iter inserts a decomposed prefix for reordering only. It has no
+		// flusher and returns the entire prefix from its own buffer.
+		if rb.flushF != nil && p.BoundaryBefore() && rb.nrune > 0 && !rb.doFlush() {
 			return iShortDst
 		}
-		i += copy(rb.byte[rb.nbyte:], dcomp[i:i+int(info.size)])
-		rb.insertOrdered(info)
+		rb.push(r, p.ccc)
+		d = d[sz:]
 	}
 	return iSuccess
 }
-
-// insertSingle inserts an entry in the reorderBuffer for the rune at
-// position i. info is the runeInfo for the rune at position i.
-func (rb *reorderBuffer) insertSingle(src input, i int, info Properties) {
-	src.copySlice(rb.byte[rb.nbyte:], i, i+int(info.size))
-	rb.insertOrdered(info)
-}
-
-// insertCGJ inserts a Combining Grapheme Joiner (0x034f) into rb.
-func (rb *reorderBuffer) insertCGJ() {
-	rb.insertSingle(input{str: GraphemeJoiner}, 0, Properties{size: uint8(len(GraphemeJoiner))})
-}
-
-// appendRune inserts a rune at the end of the buffer. It is used for Hangul.
-func (rb *reorderBuffer) appendRune(r rune) {
-	bn := rb.nbyte
-	sz := utf8.EncodeRune(rb.byte[bn:], rune(r))
-	rb.nbyte += utf8.UTFMax
-	rb.rune[rb.nrune] = Properties{pos: bn, size: uint8(sz)}
-	rb.nrune++
-}
-
-// assignRune sets a rune at position pos. It is used for Hangul and recomposition.
-func (rb *reorderBuffer) assignRune(pos int, r rune) {
-	bn := rb.rune[pos].pos
-	sz := utf8.EncodeRune(rb.byte[bn:], rune(r))
-	rb.rune[pos] = Properties{pos: bn, size: uint8(sz)}
-}
-
-// runeAt returns the rune at position n. It is used for Hangul and recomposition.
-func (rb *reorderBuffer) runeAt(n int) rune {
-	inf := rb.rune[n]
-	r, _ := utf8.DecodeRune(rb.byte[inf.pos : inf.pos+inf.size])
-	return r
-}
-
-// bytesAt returns the UTF-8 encoding of the rune at position n.
-// It is used for Hangul and recomposition.
-func (rb *reorderBuffer) bytesAt(n int) []byte {
-	inf := rb.rune[n]
-	return rb.byte[inf.pos : int(inf.pos)+int(inf.size)]
-}
+func (rb *reorderBuffer) insertCGJ() { rb.push(0x034f, 0) }
 
 // For Hangul we combine algorithmically, instead of using tables.
 const (
@@ -403,122 +370,4 @@ func decomposeHangul(buf []byte, r rune) int {
 		return 3 * JamoUTF8Len
 	}
 	return 2 * JamoUTF8Len
-}
-
-// decomposeHangul algorithmically decomposes a Hangul rune into
-// its Jamo components.
-// See https://unicode.org/reports/tr15/#Hangul for details on decomposing Hangul.
-func (rb *reorderBuffer) decomposeHangul(r rune) {
-	r -= hangulBase
-	x := r % jamoTCount
-	r /= jamoTCount
-	rb.appendRune(jamoLBase + r/jamoVCount)
-	rb.appendRune(jamoVBase + r%jamoVCount)
-	if x != 0 {
-		rb.appendRune(jamoTBase + x)
-	}
-}
-
-// combineHangul algorithmically combines Jamo character components into Hangul.
-// See https://unicode.org/reports/tr15/#Hangul for details on combining Hangul.
-func (rb *reorderBuffer) combineHangul(s, i, k int) {
-	b := rb.rune[:]
-	bn := rb.nrune
-	for ; i < bn; i++ {
-		cccB := b[k-1].ccc
-		cccC := b[i].ccc
-		if cccB == 0 {
-			s = k - 1
-		}
-		if s != k-1 && cccB >= cccC {
-			// b[i] is blocked by greater-equal cccX below it
-			b[k] = b[i]
-			k++
-		} else {
-			l := rb.runeAt(s) // also used to compare to hangulBase
-			v := rb.runeAt(i) // also used to compare to jamoT
-			switch {
-			case jamoLBase <= l && l < jamoLEnd &&
-				jamoVBase <= v && v < jamoVEnd:
-				// 11xx plus 116x to LV
-				rb.assignRune(s, hangulBase+
-					(l-jamoLBase)*jamoVTCount+(v-jamoVBase)*jamoTCount)
-			case hangulBase <= l && l < hangulEnd &&
-				jamoTBase < v && v < jamoTEnd &&
-				((l-hangulBase)%jamoTCount) == 0:
-				// ACxx plus 11Ax to LVT
-				rb.assignRune(s, l+v-jamoTBase)
-			default:
-				// Not a Hangul composition. The segment may still
-				// contain regular canonical compositions, such as
-				// combining marks following a Hangul syllable, so
-				// fall back to the composition table.
-				if b[i].combinesBackward() {
-					if combined := combine(l, v); combined != 0 {
-						rb.assignRune(s, combined)
-						continue
-					}
-				}
-				b[k] = b[i]
-				k++
-			}
-		}
-	}
-	rb.nrune = k
-}
-
-// compose recombines the runes in the buffer.
-// It should only be used to recompose a single segment, as it will not
-// handle alternations between Hangul and non-Hangul characters correctly.
-func (rb *reorderBuffer) compose() {
-	// Lazily load the map used by the combine func below, but do
-	// it outside of the loop.
-	recompMapOnce.Do(buildRecompMap)
-
-	// UAX #15, section X5 , including Corrigendum #5
-	// "In any character sequence beginning with starter S, a character C is
-	//  blocked from S if and only if there is some character B between S
-	//  and C, and either B is a starter or it has the same or higher
-	//  combining class as C."
-	bn := rb.nrune
-	if bn == 0 {
-		return
-	}
-	k := 1
-	b := rb.rune[:]
-	for s, i := 0, 1; i < bn; i++ {
-		if isJamoVT(rb.bytesAt(i)) {
-			// Redo from start in Hangul mode. Necessary to support
-			// U+320E..U+321E in NFKC mode.
-			rb.combineHangul(s, i, k)
-			return
-		}
-		ii := b[i]
-		// Track the last starter unconditionally: b[i] must be blocked by
-		// any starter between it and s, even one that b[i] itself cannot
-		// combine with, and even if the runes in between never enter the
-		// combinesBackward branch below.
-		cccB := b[k-1].ccc
-		cccC := ii.ccc
-		blocked := false // b[i] blocked by starter or greater or equal CCC?
-		if cccB == 0 {
-			s = k - 1
-		} else {
-			blocked = s != k-1 && cccB >= cccC
-		}
-		// We can only use combineForward as a filter if we later
-		// get the info for the combined character. This is more
-		// expensive than using the filter. Using combinesBackward()
-		// is safe.
-		if ii.combinesBackward() && !blocked {
-			combined := combine(rb.runeAt(s), rb.runeAt(i))
-			if combined != 0 {
-				rb.assignRune(s, combined)
-				continue
-			}
-		}
-		b[k] = b[i]
-		k++
-	}
-	rb.nrune = k
 }

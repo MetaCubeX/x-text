@@ -77,9 +77,7 @@ func TestFlush(t *testing.T) {
 	if rb.nrune != 0 {
 		t.Errorf("non-null size of info buffer (rb.nrune == %d)", rb.nrune)
 	}
-	if rb.nbyte != 0 {
-		t.Errorf("non-null size of byte buffer (rb.nbyte == %d)", rb.nbyte)
-	}
+
 }
 
 var insertTests = []TestCase{
