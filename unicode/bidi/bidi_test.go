@@ -361,7 +361,7 @@ func BenchmarkOrder(b *testing.B) {
 			text := strings.Repeat(bc.char, n)
 			b.Run(fmt.Sprintf("%s/%d", bc.name, n), func(b *testing.B) {
 				var p Paragraph
-				for b.Loop() {
+				for i := 0; i < b.N; i++ {
 					if _, err := p.SetString(text); err != nil {
 						b.Fatal(err)
 					}

@@ -13,10 +13,8 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -129,7 +127,7 @@ func allCategories() []string {
 	return a
 }
 
-func all(scripts map[string][]rune) []string {
+func all[T any](scripts map[string]T) []string {
 	a := make([]string, 0, len(scripts))
 	for k := range scripts {
 		a = append(a, k)
@@ -365,7 +363,7 @@ func printCategoryAliases() {
 
 	println("// CategoryAliases maps category aliases to standard category names.")
 	println("var CategoryAliases = map[string]string{")
-	for _, name := range slices.Sorted(maps.Keys(table)) {
+	for _, name := range all(table) {
 		printf("\t%q: %q,\n", name, table[name])
 	}
 	print("}\n\n")

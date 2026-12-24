@@ -1,10 +1,10 @@
 module golang.org/x/text
 
-go 1.26.0
+go 1.20
 
-require golang.org/x/tools v0.53.0 // tagx:ignore
+require golang.org/x/tools v0.24.1 // tagx:ignore
 
 require (
-	golang.org/x/mod v0.43.0 // indirect; tagx:ignore
-	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/mod v0.20.0 // indirect; tagx:ignore
+	golang.org/x/sync v0.11.0 // indirect
 )

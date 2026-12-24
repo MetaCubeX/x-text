@@ -114,7 +114,11 @@ func decode(encoded string) (string, error) {
 // The "while h < length(input)" line in the specification becomes "for
 // remaining != 0" in the Go code, because len(s) in Go is in bytes, not runes.
 func encode(prefix, s string) (string, error) {
-	output := make([]byte, len(prefix), min(len(prefix)+1+2*len(s), maxPunycodeLen))
+	size := len(prefix) + 1 + 2*len(s)
+	if size > maxPunycodeLen {
+		size = maxPunycodeLen
+	}
+	output := make([]byte, len(prefix), size)
 	copy(output, prefix)
 	delta, n, bias := int32(0), initialN, initialBias
 	b, remaining := int32(0), int32(0)

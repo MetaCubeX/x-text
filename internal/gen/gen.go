@@ -83,7 +83,8 @@ func CLDRVersion() string {
 }
 
 var tags = []struct{ version, buildTags string }{
-	{"15.0.0", "!go1.27"},
+	{"13.0.0", "!go1.21"},
+	{"15.0.0", "go1.21,!go1.27"},
 	{"17.0.0", "go1.27"},
 }
 
@@ -116,6 +117,14 @@ func IsLocal() bool {
 // errors.
 func OpenUCDFile(file string) io.ReadCloser {
 	return openUnicode(path.Join(*unicodeVersion, "ucd", file))
+}
+
+// OpenIDNAFile opens an IDNA data file for the requested Unicode version.
+func OpenIDNAFile(file string) io.ReadCloser {
+	if UnicodeVersion() < "17.0.0" {
+		return OpenUnicodeFile("idna", "", file)
+	}
+	return OpenUnicodeFile("", "", "idna/"+file)
 }
 
 // OpenCLDRCoreZip opens the CLDR core zip file. It will call log.Fatal if there

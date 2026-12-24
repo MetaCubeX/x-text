@@ -12,7 +12,7 @@ import (
 )
 
 func TestTagSize(t *testing.T) {
-	typ := reflect.TypeFor[Tag]()
+	typ := reflect.TypeOf(Tag{})
 	if typ.Size() > 32 {
 		t.Errorf("size of Tag was %d; want <= 32", typ.Size())
 	}

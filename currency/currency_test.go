@@ -166,7 +166,7 @@ func getSize(t *testing.T, main string) int {
 }
 
 func BenchmarkString(b *testing.B) {
-	for b.Loop() {
+	for i := 0; i < b.N; i++ {
 		_ = USD.String()
 	}
 }

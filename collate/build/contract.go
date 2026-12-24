@@ -307,6 +307,6 @@ func printArray(ct colltab.ContractTrieSet, w io.Writer, name string) (n, size i
 
 func printStruct(w io.Writer, name string) (n, size int, err error) {
 	n, err = fmt.Fprintf(w, "colltab.ContractTrieSet( %sCTEntries[:] )", name)
-	size = int(reflect.TypeFor[colltab.ContractTrieSet]().Size())
+	size = int(reflect.TypeOf(colltab.ContractTrieSet(nil)).Size())
 	return
 }

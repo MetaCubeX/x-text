@@ -5,7 +5,6 @@
 package idna
 
 import (
-	"io"
 	"strings"
 	"testing"
 
@@ -17,12 +16,7 @@ import (
 func TestConformance(t *testing.T) {
 	testtext.SkipIfNotLong(t)
 
-	var r io.ReadCloser
-	if UnicodeVersion == "15.0.0" {
-		r = gen.OpenUnicodeFile("idna", "", "IdnaTestV2.txt")
-	} else {
-		r = gen.OpenUnicodeFile("", "", "idna/IdnaTestV2.txt")
-	}
+	r := gen.OpenIDNAFile("IdnaTestV2.txt")
 	defer r.Close()
 
 	section := "main"
@@ -45,7 +39,17 @@ func TestConformance(t *testing.T) {
 			toASCIITErr  = def(p.String(6), toASCIINErr)
 		)
 
-		if UnicodeVersion == "15.0.0" {
+		// Unicode 13 leaves invalid labels with an A3 error unencoded.
+		// Compare their Punycode forms while still checking the error.
+		if UnicodeVersion == "13.0.0" {
+			if strings.Contains(toASCIINErr, "A3") {
+				toASCIIN, _ = Punycode.ToASCII(toASCIIN)
+			}
+			if strings.Contains(toASCIITErr, "A3") {
+				toASCIIT, _ = Punycode.ToASCII(toASCIIT)
+			}
+		}
+		if !unicode16 {
 			switch src {
 			case "\u200c", "\u200d":
 				continue // known failures
@@ -56,7 +60,7 @@ func TestConformance(t *testing.T) {
 		doTest(t, nonTransitional.ToASCII, section+":ToASCII:N", src, toASCIIN, toASCIINErr)
 		doTest(t, transitional.ToASCII, section+":ToASCII:T", src, toASCIIT, toASCIITErr)
 
-		if UnicodeVersion == "15.0.0" {
+		if !unicode16 {
 			continue
 		}
 		doTest(t, nonTransitionalLax.ToUnicode, section+":ToUnicode:lax", src, toUnicode, filterErr(toUnicodeErr))
@@ -71,7 +75,7 @@ func filterErr(errors string) string {
 		return ""
 	}
 	var remaining []string
-	for s := range strings.FieldsSeq(strings.ReplaceAll(errors, ",", " ")) {
+	for _, s := range strings.Fields(strings.ReplaceAll(errors, ",", " ")) {
 		// As described in IdnaTestV2.txt, ignore these error codes when testing for
 		// errors with optional validation disabled.
 		switch {

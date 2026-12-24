@@ -20,14 +20,14 @@ func mustParse(s string) Tag {
 }
 
 func TestTagSize(t *testing.T) {
-	typ := reflect.TypeFor[Tag]()
+	typ := reflect.TypeOf(Tag{})
 	if typ.Size() > 24 {
 		t.Errorf("size of Tag was %d; want 24", typ.Size())
 	}
 }
 
 func TestNoPublic(t *testing.T) {
-	noExportedField(t, reflect.TypeFor[Tag]())
+	noExportedField(t, reflect.TypeOf(Tag{}))
 }
 
 func noExportedField(t *testing.T, typ reflect.Type) {
