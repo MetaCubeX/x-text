@@ -13,7 +13,7 @@
 // UTS #46 is defined in https://www.unicode.org/reports/tr46.
 // See https://unicode.org/cldr/utility/idna.jsp for a visualization of the
 // differences between these two standards.
-package idna // import "golang.org/x/text/internal/export/idna"
+package idna // import "golang.org/x/text/idna"
 
 import (
 	"fmt"
